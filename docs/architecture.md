@@ -66,7 +66,8 @@ Correlations, interactions, missing-value diagrams, samples and duplicates are e
 - Pearson and Spearman coefficients of every pair in one `select`, each on the rows where both values are present.
 - Cramér's V from lazy cross-tabulations, collected together.
 - The missing-values matrix from a group-by over at most 200 bands of rows, not from the full null mask.
-- Duplicates from one group-by over the supported columns.
+- Duplicates from a group-by over a 64-bit hash of each row; only the rows whose hash occurs more than once are then
+  grouped by their values, so collisions cannot create duplicates. Frames without duplicates stop after the hash pass.
 - Interaction scatter plots from every k-th row, so at most 10,000 points per pair are collected.
 
 ## Shared scans
