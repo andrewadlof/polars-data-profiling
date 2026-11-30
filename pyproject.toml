@@ -9,7 +9,7 @@
 # =============================================================================
 [project]
 name = "polars-data-profiling"
-version = "0.2.0"
+version = "0.3.0"
 description = "Polars-native, lazy data profiling reports (a pandas-free fork of ydata-profiling)."
 readme = "README.md"
 requires-python = ">=3.11"

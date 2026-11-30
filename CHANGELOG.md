@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-30
+
+Choose how much memory a profile may use, and optionally skip the exact value counts of near-unique columns. On the
+75-column, 6-million-row synthetic Parquet file of #12, the peak falls from 9.7 GB with 0.2.0's streaming settings to
+4.1 GB with `engine.memory_mode="low_memory"`, and to 3.2 GB with `vars.distinct_count="approximate"` as well (Windows,
+polars 2.2). Reports are unchanged by default, but large data is now profiled with the streaming engine: `memory_mode`
+chooses the engine and the columns per pass from the size of the data and the available memory.
+
 ### Added
 
 - `vars.distinct_count` setting: `"exact"` (default, unchanged reports) or `"approximate"`. In approximate mode, columns
@@ -122,4 +130,5 @@ First release of the fork of [fg-data-profiling](https://github.com/Data-Centric
 
 [0.1.0]: https://github.com/andrewadlof/polars-data-profiling/releases/tag/v0.1.0
 [0.2.0]: https://github.com/andrewadlof/polars-data-profiling/compare/v0.1.0...v0.2.0
-[unreleased]: https://github.com/andrewadlof/polars-data-profiling/compare/v0.2.0...HEAD
+[0.3.0]: https://github.com/andrewadlof/polars-data-profiling/compare/v0.2.0...v0.3.0
+[unreleased]: https://github.com/andrewadlof/polars-data-profiling/compare/v0.3.0...HEAD
