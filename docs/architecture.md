@@ -16,9 +16,11 @@ for every column, and evaluates them in a single `select`. The answers (`count`,
 attached to each column.
 
 Distinct counts in that pass are estimates (`approx_n_unique`, a fixed-size sketch), because an exact count holds every
-distinct value of its column in memory. Inference only compares them with small thresholds
+distinct value of its column in memory. The estimate is within about 1% on the in-memory engine but about 6.5% off on
+average, and up to 19% in our tests, on the streaming engine of polars 2.2
+([#17](https://github.com/andrewadlof/polars-data-profiling/issues/17)); the margin of the second pass covers both. Inference only compares them with small thresholds
 (`vars.num.low_categorical_threshold`, `vars.cat.cardinality_threshold`), so a second pass counts exactly the columns whose
-estimate is near or below a threshold, and computes the date facts of the string columns whose first values parse as dates.
+estimate is at most twice the largest threshold plus 10 (110 by default), and computes the date facts of the string columns whose first values parse as dates.
 Frames whose columns all have many distinct values need no second pass. Columns declared in `type_schema` are not inferred:
 the probe only counts their values and measures their size.
 
