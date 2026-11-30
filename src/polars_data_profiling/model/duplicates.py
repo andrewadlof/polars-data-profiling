@@ -77,12 +77,14 @@ def get_duplicates(
 
     Returns:
         ``n_duplicates`` (the number of distinct rows that occur more than once)
-        and ``p_duplicates``, and the ``duplicates.head`` most frequent of these
-        rows with their number of occurrences.
+        and ``p_duplicates`` when ``duplicates.count`` is on, and the
+        ``duplicates.head`` most frequent of these rows with their number of
+        occurrences (``None`` when ``head`` is 0, so that no row is shown).
     """
     n_head = config.duplicates.head
+    count_only = n_head <= 0
     metrics: dict[str, Any] = {}
-    if n_head <= 0:
+    if count_only and not config.duplicates.count:
         return metrics, None
     schema = df.collect_schema()
     key = config.duplicates.key
@@ -103,7 +105,14 @@ def get_duplicates(
         # No two rows share a hash: no duplicates, and no second pass
         metrics["n_duplicates"] = 0
         metrics["p_duplicates"] = 0.0
-        return metrics, pl.DataFrame(schema=groups.collect_schema())
+        top = None if count_only else pl.DataFrame(schema=groups.collect_schema())
+        return metrics, top
+
+    if count_only:
+        n_duplicates = collect(groups.select(pl.len())).item()
+        metrics["n_duplicates"] = int(n_duplicates)
+        metrics["p_duplicates"] = n_duplicates / n_rows
+        return metrics, None
 
     counts, top = collect_all(
         [

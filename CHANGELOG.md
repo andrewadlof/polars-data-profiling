@@ -11,6 +11,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `engine.max_columns_per_pass` setting (default 16): type inference and the variable summaries aggregate at most that
   many columns in one pass, which lowers peak memory on wide tables. `None` restores a single pass over all columns.
+- `duplicates.count` setting (default `True`): count duplicated rows even when `duplicates.head` is 0 and no rows are
+  shown. Sensitive mode now shows the duplicate count, percentage and alert, but still no rows (closes #9).
 
 ### Changed
 
@@ -20,6 +22,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   inference threshold, so inferred types are unchanged and wide, high-cardinality tables need much less memory.
 - Columns declared in `type_schema` are no longer probed for inference (only their count and memory size).
 - The smallest and largest values of each column come from `bottom_k`/`top_k` instead of a full sort.
+
+### Fixed
+
+- Comparing reports where only one holds a frame (for example the duplicates of a default and a sensitive report) no
+  longer raises a `TypeError`.
 
 ## [0.1.0] - 2026-11-25
 

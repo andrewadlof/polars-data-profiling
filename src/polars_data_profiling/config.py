@@ -309,8 +309,12 @@ class Html(BaseModel):
 
 
 class Duplicates(BaseModel):
+    # Most frequent duplicated rows shown (0: no table of rows)
     head: int = 10
     key: str = "# duplicates"
+    # Count the duplicated rows (n_duplicates, p_duplicates and their alert),
+    # also when no rows are shown
+    count: bool = True
 
 
 class Correlation(BaseModel):
@@ -477,7 +481,8 @@ class Config:
     arg_groups: dict[str, Any] = {
         "sensitive": {
             "samples": None,
-            "duplicates": None,
+            # The duplicated rows show values; their count does not
+            "duplicates": {"head": 0, "count": True},
             "vars": {"cat": {"redact": True}, "text": {"redact": True}},
         },
         # Kept for backwards compatibility: the Bootswatch themes are gone,
@@ -523,7 +528,7 @@ class Config:
             "url": "",
         },
         "samples": {"head": 0, "tail": 0, "random": 0},
-        "duplicates": {"head": 0},
+        "duplicates": {"head": 0, "count": False},
         "interactions": {"targets": [], "continuous": False},
         "missing_diagrams": {
             "bar": False,

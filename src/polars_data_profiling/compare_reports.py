@@ -20,10 +20,11 @@ def _should_wrap(v1: Any, v2: Any) -> bool:
     if isinstance(v1, (list, dict)):
         return False
 
-    if isinstance(v1, pl.DataFrame) and isinstance(v2, pl.DataFrame):
-        return v1.equals(v2)
-    if isinstance(v1, pl.Series) and isinstance(v2, pl.Series):
-        return v1.equals(v2)
+    # Frames compare element-wise with ``==``: compare them whole, and a frame
+    # with anything else (None when one report did not compute it) as unequal
+    frames = (pl.DataFrame, pl.Series)
+    if isinstance(v1, frames) or isinstance(v2, frames):
+        return type(v1) is type(v2) and v1.equals(v2)
 
     try:
         return v1 == v2

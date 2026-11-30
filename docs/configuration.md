@@ -46,6 +46,7 @@ and the minimal preset in
 | `missing_diagrams`                         | all on   | `bar`, `matrix`, `heatmap`                                           |
 | `samples.head` / `tail` / `random`         | 10, 10, 0 | Rows shown in the report                                            |
 | `duplicates.head`                          | `10`     | Most frequent duplicate rows shown                                   |
+| `duplicates.count`                         | `True`   | Count duplicate rows, also when none are shown (on in `sensitive`, off in `minimal` and with `duplicates=None`) |
 | `plot.histogram.bins`                      | `50`     | Histogram bins (`0`: numpy's "auto" rule, capped by `max_bins`)      |
 | `html.style.theme`                         | light    | `light`, `dark` or `auto`                                            |
 | `html.minify_html`                         | `True`   | Minify the HTML                                                      |
