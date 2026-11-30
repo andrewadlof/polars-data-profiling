@@ -1,7 +1,12 @@
 from typing import Any
 
 from polars_data_profiling.config import Settings
-from polars_data_profiling.report.formatters import fmt, fmt_bytesize, fmt_percent
+from polars_data_profiling.report.formatters import (
+    fmt,
+    fmt_bytesize,
+    fmt_distinct,
+    fmt_percent,
+)
 from polars_data_profiling.report.presentation.core import (
     Container,
     Table,
@@ -31,7 +36,7 @@ def render_date(config: Settings, summary: dict[str, Any]) -> dict[str, Any]:
         [
             {
                 "name": "Distinct",
-                "value": fmt(summary["n_distinct"]),
+                "value": fmt_distinct(summary),
                 "alert": False,
             },
             {

@@ -2,6 +2,7 @@ from polars_data_profiling.config import Settings
 from polars_data_profiling.report.formatters import (
     fmt,
     fmt_bytesize,
+    fmt_distinct,
     fmt_numeric,
     fmt_percent,
 )
@@ -34,7 +35,7 @@ def render_count(config: Settings, summary: dict) -> dict:
         [
             {
                 "name": "Distinct",
-                "value": fmt(summary["n_distinct"]),
+                "value": fmt_distinct(summary),
                 "alert": False,
             },
             {
