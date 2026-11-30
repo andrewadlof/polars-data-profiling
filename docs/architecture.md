@@ -22,10 +22,17 @@ estimate is near or below a threshold, and computes the date facts of the string
 Frames whose columns all have many distinct values need no second pass. Columns declared in `type_schema` are not inferred:
 the probe only counts their values and measures their size.
 
-`engine.max_columns_per_pass` splits the probe, and the summary rounds, into groups of columns evaluated one after the
-other. On wide tables this lowers peak memory several times over (a 75-column, 3-million-row Parquet file: the probe's added
+`engine.max_columns_per_pass` splits the probe, the summary rounds and the missing-values matrix into groups of columns
+evaluated one after the other. On wide tables this lowers peak memory several times over (a 75-column, 3-million-row Parquet file: the probe's added
 peak falls from 5.8 GB to 2.1 GB with the default groups of 16, and to 1.4 GB with groups of 8), at the cost of one read
-of the source per group. `None` evaluates all columns together.
+of the source per group. `None` evaluates all columns together. `engine.memory_mode` chooses the group size (see
+[Memory](#memory)).
+
+Distinct counts are computed without dropping nulls first (`n_unique()` minus one when the column has nulls), and the
+"every parsed date ..." facts without filtering, so every fact keeps the length of its column. On the streaming engine, a
+select that mixes reductions with expressions that filter or slice (`drop_nulls()`, `filter().head()`) buffers its input
+in proportion to the rows read. The date sample (`filter(...).head(1000)`) cannot be written that way: in `low_memory`
+mode it gets a select of its own, which costs one more read per group.
 
 The typeset then walks its relations (a tree of identity relations with inference relations between types, after
 [visions](https://github.com/dylan-profiler/visions)) using those facts only. A relation that converts a column returns a new
@@ -81,6 +88,31 @@ the constraint, turn it off and let Polars stream:
 
 ```python
 ProfileReport(lf, engine={"share_scans": False, "collect_engine": "streaming"})
+```
+
+## Memory
+
+`engine.memory_mode` picks how queries run, never what the report contains. `fast` uses Polars' default engine for small
+data and the streaming engine otherwise, with 16 columns per pass. `low_memory` uses the streaming engine, 4 columns per
+pass, and separate selects for the date sample. `auto` (the default) estimates the size of the data and the available
+memory and picks `fast` when three times the data fits in half of that memory. Explicit `collect_engine` and
+`max_columns_per_pass` values always win.
+
+State that grows with the rows remains in two places: the exact value counts of near-unique columns (each holds every
+distinct value) and the exact quantiles of numeric columns (each holds every value). Fewer columns per pass hold fewer of
+them at once.
+
+The missing-values matrix counts the non-null values of each column in at most 200 bands of rows, through a group-by over
+`with_row_index`, so it holds one count per band and column.
+
+### Many files
+
+On a glob of many Parquet files, Polars reads several files at once, which multiplies the memory of every pass. Limit it
+with environment variables set before Polars is imported:
+
+```bash
+POLARS_MAX_CONCURRENT_SCANS=1 python profile.py   # one file at a time
+POLARS_MAX_THREADS=2 python profile.py            # fewer threads, fewer buffers
 ```
 
 ## What still materialises data
