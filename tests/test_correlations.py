@@ -5,6 +5,7 @@ import polars as pl
 import pytest
 from scipy import stats
 
+from polars_data_profiling.config import Settings
 from polars_data_profiling.model.alerts import AlertType
 from polars_data_profiling.model.correlations import (
     cramers_corrected_stat,
@@ -123,3 +124,31 @@ def test_phi_k_is_reported_as_unavailable(config, data):
 
     with pytest.warns(UserWarning, match="phik package requires pandas"):
         assert calculate_correlation(config, data.lazy(), "phi_k", {}) is None
+
+
+@pytest.mark.parametrize("engine", ["in-memory", "auto", "streaming"])
+@pytest.mark.parametrize("writer", ["csv", "ndjson", "parquet"])
+def test_auto_correlation_on_scanned_files(mixed_df, tmp_path, writer, engine, recwarn):
+    # #14: the in-memory engine failed on the crosstabs of CSV and NDJSON scans
+    path = tmp_path / f"data.{writer}"
+    getattr(mixed_df.drop("list"), f"write_{writer}")(path)
+    scan = {"csv": pl.scan_csv, "ndjson": pl.scan_ndjson, "parquet": pl.scan_parquet}
+    config = Settings(progress_bar=False)
+    config.engine.collect_engine = engine
+    d = run_describe(scan[writer](path), config)
+    assert "auto" in d.correlations
+    assert not [w for w in recwarn if "correlation" in str(w.message)]
+    expected = run_describe(mixed_df.drop("list"), Settings(progress_bar=False))
+    np.testing.assert_allclose(
+        d.correlations["auto"].to_numpy(),
+        expected.correlations["auto"].to_numpy(),
+        equal_nan=True,
+    )
+
+
+def test_bin_bounds_come_from_the_summary_or_a_query():
+    from polars_data_profiling.model.correlations import _bin_bounds
+
+    lf = pl.LazyFrame({"a": [3, 1, None, 7], "b": [0.5, None, -2.0, 4.0]})
+    summary = {"a": {"min": 1, "max": 7}, "b": {}}
+    assert _bin_bounds(lf, ["a", "b"], summary) == {"a": (1.0, 7.0), "b": (-2.0, 4.0)}

@@ -26,6 +26,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `max_columns_per_pass` columns, instead of averaging a Float64 copy of every column. The matrix is unchanged.
 - The large-data docs describe `POLARS_MAX_CONCURRENT_SCANS` and `POLARS_MAX_THREADS` for globs of many files.
 
+### Fixed
+
+- The `auto` correlation no longer fails with `collect_engine="in-memory"` on CSV and NDJSON scans ("Series length 0
+  doesn't match the DataFrame height"). The bin edges of numeric columns come from their summaries (minimum and maximum)
+  instead of being computed in every crosstab query (closes #14).
+
 ## [0.2.0] - 2026-11-30
 
 Lower peak memory on large, wide LazyFrames. On a 75-column, 3-million-row Parquet file profiled with the streaming
