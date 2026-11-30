@@ -1,7 +1,13 @@
 from typing import Any
 
 from polars_data_profiling.config import Settings
-from polars_data_profiling.report.formatters import fmt, fmt_bytesize, fmt_percent
+from polars_data_profiling.report.formatters import (
+    fmt,
+    fmt_bytesize,
+    fmt_distinct,
+    fmt_percent,
+    words_skipped_rows,
+)
 from polars_data_profiling.report.presentation.core import (
     Container,
     FrequencyTable,
@@ -60,7 +66,7 @@ def render_text(config: Settings, summary: dict[str, Any]) -> dict[str, Any]:
         [
             {
                 "name": "Distinct",
-                "value": fmt(summary["n_distinct"]),
+                "value": fmt_distinct(summary),
                 "alert": "n_distinct" in summary["alert_fields"],
             },
             {
@@ -83,6 +89,7 @@ def render_text(config: Settings, summary: dict[str, Any]) -> dict[str, Any]:
                 "value": fmt_bytesize(summary["memory_size"]),
                 "alert": False,
             },
+            *words_skipped_rows(summary),
         ],
         style=config.html.style,
     )

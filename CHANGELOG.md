@@ -7,6 +7,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-30
+
+Choose how much memory a profile may use, and optionally skip the exact value counts of near-unique columns. On the
+75-column, 6-million-row synthetic Parquet file of #12, the peak falls from 9.7 GB with 0.2.0's streaming settings to
+4.1 GB with `engine.memory_mode="low_memory"`, and to 3.2 GB with `vars.distinct_count="approximate"` as well (Windows,
+polars 2.2). Reports are unchanged by default, but large data is now profiled with the streaming engine: `memory_mode`
+chooses the engine and the columns per pass from the size of the data and the available memory.
+
+### Added
+
+- `vars.distinct_count` setting: `"exact"` (default, unchanged reports) or `"approximate"`. In approximate mode, columns
+  whose estimated distinct count exceeds `vars.value_counts_max_distinct_ratio` (default 0.5) of their values skip their
+  value counts, which hold every distinct value in memory: they get no frequency table, top value, extreme values or word
+  counts. Their distinct count is counted through their hashes, exact up to 65,536 distinct values and within about 0.5%
+  above (shown as "≈", without a UNIQUE alert) (closes #16).
+- `engine.memory_mode` setting (`auto`, `fast` or `low_memory`), which picks how queries run, never what the report
+  contains. `low_memory` uses the streaming engine, 4 columns per pass and a separate select for the date sample of type
+  inference. `auto`, the default, estimates the size of the data and the available memory (system and container limit)
+  in about 0.1 s, picks `fast` when three times the data fits in half of that memory and `low_memory` otherwise, and
+  records its choice in the report's configuration (closes #12).
+
+### Changed
+
+- `engine.collect_engine` and `engine.max_columns_per_pass` default to `auto`, chosen by `memory_mode`: Polars' default
+  engine for small data and the streaming engine otherwise, 16 columns per pass (4 in `low_memory`). Explicit values
+  still win, and `max_columns_per_pass=None` still evaluates all columns together.
+- Type inference counts distinct values without `drop_nulls()` and checks parsed dates without `filter()`, so the streaming
+  engine no longer buffers the input of the probe in proportion to the rows. Inferred types and counts are unchanged.
+- The missing-values matrix counts non-null values per band of rows over `with_row_index`, in groups of
+  `max_columns_per_pass` columns, instead of averaging a Float64 copy of every column. The matrix is unchanged.
+- The large-data docs describe `POLARS_MAX_CONCURRENT_SCANS` and `POLARS_MAX_THREADS` for globs of many files.
+- Type inference counts distinct values exactly for columns estimated at up to twice the largest inference threshold
+  plus 10 (110 by default, was 65). `approx_n_unique` is about ten times less accurate on the streaming engine (about
+  6.5% RMS, up to 19%), so the old margin could in principle misclassify a column (#17).
+
+### Fixed
+
+- The `auto` correlation no longer fails with `collect_engine="in-memory"` on CSV and NDJSON scans ("Series length 0
+  doesn't match the DataFrame height"). The bin edges of numeric columns come from their summaries (minimum and maximum)
+  instead of being computed in every crosstab query (closes #14).
+
 ## [0.2.0] - 2026-11-30
 
 Lower peak memory on large, wide LazyFrames. On a 75-column, 3-million-row Parquet file profiled with the streaming
@@ -87,6 +128,7 @@ First release of the fork of [fg-data-profiling](https://github.com/Data-Centric
 - Usage analytics: no request is sent to packages.ydata.ai.
 - The `ydata_profiling` compatibility package.
 
-[0.2.0]: https://github.com/andrewadlof/polars-data-profiling/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/andrewadlof/polars-data-profiling/releases/tag/v0.1.0
-[unreleased]: https://github.com/andrewadlof/polars-data-profiling/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/andrewadlof/polars-data-profiling/compare/v0.1.0...v0.2.0
+[0.3.0]: https://github.com/andrewadlof/polars-data-profiling/compare/v0.2.0...v0.3.0
+[unreleased]: https://github.com/andrewadlof/polars-data-profiling/compare/v0.3.0...HEAD

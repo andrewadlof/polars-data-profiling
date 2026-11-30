@@ -303,6 +303,43 @@ def fmt(value: Any) -> str:
         return str(escape(value))
 
 
+def fmt_distinct(summary: dict) -> str | list[str]:
+    """The distinct count of a variable, marked when it is an estimate (value
+    counts skipped, see ``vars.distinct_count="approximate"``).
+
+    In a comparison report the values are lists, one per report.
+    """
+    values = summary["n_distinct"]
+    estimated = summary.get("n_distinct_estimated")
+    if not isinstance(values, list):
+        return f"≈ {fmt(values)}" if estimated else fmt(values)
+    if not isinstance(estimated, list):
+        estimated = [estimated] * len(values)
+    return [
+        f"≈ {fmt(v)}" if e else fmt(v) for v, e in zip(values, estimated, strict=False)
+    ]
+
+
+def fmt_counted(formatter: Callable[[Any], str], value: Any) -> str | list[str]:
+    """``formatter(value)``, or "Not counted" for a count that was skipped
+    (None), also element by element in a comparison report."""
+    if isinstance(value, list):
+        return [fmt_counted(formatter, v) for v in value]  # type: ignore[misc]
+    return NOT_COUNTED if value is None else formatter(value)
+
+
+# Shown for counts of a variable whose value counts were skipped
+NOT_COUNTED = "Not counted"
+
+
+def words_skipped_rows(summary: dict) -> list[dict]:
+    """A "Words: Not counted" table row when the word counts of a variable were
+    skipped (in any of the reports, in a comparison)."""
+    flag = summary.get("word_counts_skipped")
+    skipped = any(flag) if isinstance(flag, list) else bool(flag)
+    return [{"name": "Words", "value": NOT_COUNTED, "alert": False}] if skipped else []
+
+
 @list_args
 def fmt_monotonic(value: int) -> str:
     if value == 2:

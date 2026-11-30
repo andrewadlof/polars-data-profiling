@@ -3,7 +3,7 @@
 import warnings
 from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel as _PydanticModel
@@ -145,6 +145,15 @@ class Univariate(BaseModel):
     file: FileVars = FileVars()
     url: UrlVars = UrlVars()
     timeseries: TimeseriesVars = TimeseriesVars()
+    # "exact": count the values of every column (value counts, which hold every
+    # distinct value in memory). "approximate": near-unique columns, whose
+    # estimated distinct count exceeds value_counts_max_distinct_ratio of their
+    # values (and inference's exact count bound), skip their value counts: no
+    # frequency table, top value or extreme values. Their distinct count is
+    # exact up to 65,536 distinct values, and an estimate (about 0.5% off,
+    # shown with "≈") above that.
+    distinct_count: Literal["exact", "approximate"] = "exact"
+    value_counts_max_distinct_ratio: float = Field(default=0.5, ge=0, le=1)
 
 
 class MissingPlot(BaseModel):
@@ -374,13 +383,34 @@ class Engine(BaseModel):
     # which lowers peak memory on very large Parquet files at the cost of more
     # reads.
     share_scans: bool = True
-    # Polars engine used to collect: "auto", "in-memory", "streaming" or "gpu"
+    # How queries trade memory for speed; never what the report contains.
+    # "fast": Polars' default engine for small frames, streaming otherwise, 16
+    # columns per pass. "low_memory": streaming, 4 columns per pass, and aggregations
+    # that change a column's length (the date sample) in their own select.
+    # "auto": "fast" when about three times the data fits in half of the
+    # available memory, "low_memory" otherwise (see utils.memory).
+    memory_mode: Literal["auto", "fast", "low_memory"] = "auto"
+    # Polars engine used to collect: "in-memory", "streaming" or "gpu". "auto":
+    # streaming, except for small frames in "fast" mode, where Polars chooses
     collect_engine: str = "auto"
-    # Most columns whose aggregations are evaluated in one pass (type inference
-    # and variable summaries). None: all of them. On very wide tables a bound
-    # lowers peak memory; a projected source (Parquet) makes the extra passes
-    # cheap.
-    max_columns_per_pass: int | None = 16
+    # Most columns whose aggregations are evaluated in one pass (type inference,
+    # variable summaries and the missing-values matrix). None: all of them.
+    # "auto": chosen by memory_mode (16, or 4 in low_memory). On very wide
+    # tables a bound lowers peak memory; a projected source (Parquet) makes the
+    # extra passes cheap.
+    max_columns_per_pass: int | Literal["auto"] | None = "auto"
+
+    @property
+    def columns_per_pass(self) -> int | None:
+        """``max_columns_per_pass``, with "auto" resolved by ``memory_mode``."""
+        if self.max_columns_per_pass != "auto":
+            return self.max_columns_per_pass
+        return 4 if self.memory_mode == "low_memory" else 16
+
+    @property
+    def low_memory(self) -> bool:
+        """Whether queries are arranged for the lowest peak memory."""
+        return self.memory_mode == "low_memory"
 
 
 class Report(BaseModel):

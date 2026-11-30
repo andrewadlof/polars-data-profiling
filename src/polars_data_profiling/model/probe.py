@@ -21,7 +21,6 @@ facts the profile needs from them.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -86,24 +85,30 @@ def exact_count_bound(config: Settings) -> int:
     """Estimated distinct counts at or below this bound are counted exactly.
 
     Inference compares distinct counts with ``vars.num.low_categorical_threshold``
-    and ``vars.cat.cardinality_threshold``. The relative error of
-    ``approx_n_unique`` is about 1%, so a column estimated above the largest
-    threshold plus a 10% margin is above it. Below the bound the count is exact,
-    and cheap: the hash set of a low-cardinality column is small.
+    and ``vars.cat.cardinality_threshold``. A column is taken to be above them
+    when its estimate exceeds twice the largest threshold plus 10 (110 with the
+    defaults), so only an overestimate of more than 100% can misclassify one.
+    The relative error of ``approx_n_unique`` is under 1% on the in-memory
+    engine, but about 6.5% (RMS, up to 19% in 300 trials) on the streaming
+    engine of polars 2.2 (#17). Below the bound the count is exact, and cheap:
+    the hash set of a low-cardinality column is small.
     """
     threshold = max(
         config.vars.num.low_categorical_threshold,
         config.vars.cat.cardinality_threshold,
     )
-    return math.ceil(threshold * 1.1) + 10
+    return 2 * threshold + 10
 
 
 def _distinct_counts(name: str, dtype: pl.DataType, exact: bool) -> dict[str, pl.Expr]:
     """Distinct non-null values of a column (and of its parse as numbers)."""
 
     def distinct(expr: pl.Expr) -> pl.Expr:
-        values = expr.drop_nulls()
-        return values.n_unique() if exact else values.approx_n_unique()
+        # Both count null as a value. Subtracting it, rather than dropping the
+        # nulls first, keeps every fact the length of the frame (see
+        # _evaluate_facts).
+        count = expr.n_unique() if exact else expr.approx_n_unique()
+        return count - expr.null_count().gt(0).cast(pl.UInt32)
 
     col = pl.col(name)
     counts: dict[str, pl.Expr] = {}
@@ -183,37 +188,53 @@ def _date_facts(name: str) -> dict[str, pl.Expr]:
     date = ex.parse_datetime(col)
     parsed = date.is_not_null()
     number = ex.parse_numeric(col)
+    # "All parsed values ..." is written without a filter, keeping the length
     return {
         "dt_ok": (parsed | col.is_null() | (col.str.strip_chars() == "")).all(),
         "dt_count": date.count(),
-        "dt_n_unique": date.drop_nulls().approx_n_unique(),
-        "dt_digits": col.filter(parsed).str.contains(r"\d").all(),
-        "dt_plain_numbers": number.filter(parsed).is_not_null().all(),
+        "dt_n_unique": date.approx_n_unique() - date.null_count().gt(0).cast(pl.UInt32),
+        "dt_digits": (~parsed | col.str.contains(r"\d")).all(),
+        "dt_plain_numbers": (~parsed | number.is_not_null()).all(),
     }
+
+
+def _changes_length(fact: str) -> bool:
+    """Whether a fact's expression filters or slices its column.
+
+    On the streaming engine, a select that mixes such expressions with plain
+    reductions buffers its input in proportion to the rows read.
+    """
+    return fact == "dt_sample_ok" or "autocorr_" in fact
 
 
 def _evaluate_facts(
     frame: pl.LazyFrame,
     facts: dict[str, dict[str, pl.Expr]],
     max_columns_per_pass: int | None = None,
+    separate_length_changing: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """Evaluate the fact expressions of several columns.
 
     The facts of at most ``max_columns_per_pass`` columns go in one select (all
     of them when ``None``). The selects run one after the other, so only the
-    aggregation state of one group is held at a time.
+    aggregation state of one group is held at a time. With
+    ``separate_length_changing``, the facts that filter or slice their column
+    (see :func:`_changes_length`) get a select of their own in each group:
+    slower, but the streaming engine then does not buffer the input.
     """
     values: dict[str, dict[str, Any]] = {name: {} for name in facts}
     for group in chunks(list(facts), max_columns_per_pass):
-        exprs: list[pl.Expr] = []
-        keys: list[tuple[str, str]] = []
+        selects: dict[bool, list[tuple[str, str, pl.Expr]]] = {False: [], True: []}
         for name in group:
             for fact, expr in facts[name].items():
-                keys.append((name, fact))
-                exprs.append(expr.alias(f"__fact_{len(keys)}"))
-        if exprs:
+                separate = separate_length_changing and _changes_length(fact)
+                selects[separate].append((name, fact, expr))
+        for items in selects.values():
+            if not items:
+                continue
+            exprs = [expr.alias(f"__fact_{i}") for i, (*_, expr) in enumerate(items)]
             row = collect(frame.select(exprs)).row(0)
-            for (name, fact), value in zip(keys, row):
+            for (name, fact, _), value in zip(items, row):
                 values[name][fact] = value
     return values
 
@@ -244,7 +265,8 @@ def probe_frame(
         The number of rows and an :class:`InferenceColumn` per column.
     """
     schema = schema if schema is not None else frame.collect_schema()
-    max_columns = config.engine.max_columns_per_pass
+    max_columns = config.engine.columns_per_pass
+    separate = config.engine.low_memory
     facts_exprs = {
         name: (
             _declared_facts(name, dtype)
@@ -254,7 +276,7 @@ def probe_frame(
         for name, dtype in schema.items()
     }
     facts_exprs["__table"] = {"n": pl.len()}
-    by_column = _evaluate_facts(frame, facts_exprs, max_columns)
+    by_column = _evaluate_facts(frame, facts_exprs, max_columns, separate)
     n_rows = int(by_column.pop("__table")["n"])
 
     bound = exact_count_bound(config)
@@ -282,7 +304,8 @@ def probe_frame(
             exprs.update(_date_facts(name))
         if exprs:
             second_pass[name] = exprs
-    for name, facts in _evaluate_facts(frame, second_pass, max_columns).items():
+    second = _evaluate_facts(frame, second_pass, max_columns, separate)
+    for name, facts in second.items():
         by_column[name].update(facts)
 
     columns = {}

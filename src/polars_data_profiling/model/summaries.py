@@ -25,6 +25,7 @@ import polars as pl
 from polars_data_profiling.config import Settings
 from polars_data_profiling.model import expressions as ex
 from polars_data_profiling.model.engine import ColumnRef, Request, Response
+from polars_data_profiling.model.probe import exact_count_bound
 from polars_data_profiling.model.summary_algorithms import (
     ValueCounts,
     bin_counts,
@@ -84,11 +85,97 @@ def top_counts(lf: pl.LazyFrame, expr: pl.Expr, k: int) -> pl.LazyFrame:
 # ---------------------------------------------------------------------------
 
 
+def _skips_value_counts(
+    config: Settings, n_missing: int, estimate: int, n: int
+) -> bool:
+    """Whether a column is near-unique enough to skip its exact value counts.
+
+    Columns at or below inference's exact count bound are always counted, so
+    small columns and those near a type threshold keep exact counts.
+    """
+    ratio = config.vars.value_counts_max_distinct_ratio
+    count = n - n_missing
+    return (
+        config.vars.distinct_count == "approximate"
+        and count > 0
+        and estimate > exact_count_bound(config)
+        and estimate > ratio * count
+    )
+
+
+# Distinct hashes counted exactly to estimate the distinct count of a column
+# whose value counts are skipped: the relative error is about 1/sqrt(this).
+HASH_SAMPLE = 1 << 16
+
+
+def sampled_distinct(lf: pl.LazyFrame, expr: pl.Expr, rough: int) -> pl.LazyFrame:
+    """Count the distinct non-null values of ``expr`` through their hashes.
+
+    A column estimated (``rough``) at up to ``HASH_SAMPLE`` distinct values gets
+    all its hashes counted, which is exact: two of 65,536 64-bit hashes collide
+    with a probability of about 1e-10. Above that, the values whose hash falls
+    in the lowest ``HASH_SAMPLE / rough`` of the hash range are counted, and the
+    count is scaled up: about 0.5% off, whatever the engine, against several
+    percent for ``approx_n_unique`` on the streaming engine (#17). Either way
+    only about ``HASH_SAMPLE`` hashes are held in memory. The filter changes the
+    length of the column, so this is a query of its own, not an aggregation
+    shared with others.
+
+    Returns:
+        A one-row frame: the count in ``n_distinct`` and whether it is exact in
+        ``exact``.
+    """
+    hashes = expr.drop_nulls().hash(seed=0)
+    if rough <= HASH_SAMPLE:
+        return lf.select(
+            hashes.n_unique().cast(pl.Float64).alias("n_distinct"),
+            pl.lit(True).alias("exact"),
+        )
+    fraction = HASH_SAMPLE / rough
+    cutoff = pl.lit(min(int(fraction * 2**64), 2**64 - 1), dtype=pl.UInt64)
+    kept = hashes.filter(hashes < cutoff).n_unique()
+    return lf.select(
+        (kept.cast(pl.Float64) / fraction).round().alias("n_distinct"),
+        pl.lit(False).alias("exact"),
+    )
+
+
 def describe_counts(config: Settings, column: ColumnRef, summary: dict) -> Step:
-    """Missing values, distinct values and the value counts."""
+    """Missing values, distinct values and the value counts.
+
+    With ``vars.distinct_count="approximate"``, a first round estimates the
+    distinct count (``approx_n_unique``), and near-unique columns skip the
+    group-by of their values, which holds every distinct value (see
+    :func:`_skips_value_counts`). Their distinct count then comes from
+    :func:`sampled_distinct`, in the round the group-by would have taken.
+    """
     hashable = ex.is_hashable_dtype(column.dtype) and column.dtype != pl.Null
     summary["hashable"] = hashable
     request = Request(aggs={"n_missing": column.expr.null_count()})
+    if hashable and config.vars.distinct_count == "approximate":
+        expr = column.expr
+        response = yield Request(
+            aggs={
+                "n_missing": expr.null_count(),
+                "estimate": expr.approx_n_unique()
+                - expr.null_count().gt(0).cast(pl.UInt32),
+            }
+        )
+        n_missing = int(response.values["n_missing"])
+        rough = int(response.values["estimate"])
+        if _skips_value_counts(config, n_missing, rough, summary["n"]):
+            response = yield Request(
+                frames={"distinct": sampled_distinct(column.frame, expr, rough)}
+            )
+            distinct = response.frames["distinct"].row(0, named=True)
+            count = summary["n"] - n_missing
+            _skip_value_counts(
+                summary,
+                n_missing,
+                min(int(distinct["n_distinct"]), count),
+                exact=bool(distinct["exact"]),
+            )
+            return
     if hashable:
         col = column.name
         counts = (
@@ -140,6 +227,31 @@ def describe_counts(config: Settings, column: ColumnRef, summary: dict) -> Step:
         summary["ordering"] = False
 
 
+def _skip_value_counts(
+    summary: dict, n_missing: int, n_distinct: int, exact: bool
+) -> None:
+    """The count entries of a column whose value counts are skipped.
+
+    The values that occur once are only known when the distinct count is exact
+    and equals the number of values: then every value occurs once.
+    """
+    count = summary["n"] - n_missing
+    summary.update(
+        {
+            "n_missing": n_missing,
+            "n_distinct": n_distinct,
+            "n_distinct_estimated": not exact,
+            "value_counts_skipped": True,
+            "n_unique": count if exact and n_distinct == count else None,
+            "_entropy": None,
+            "_counts_chi_statistic": None,
+            "value_counts_without_nan": ValueCounts(),
+            "value_counts_index_sorted": ValueCounts(),
+            "ordering": False,
+        }
+    )
+
+
 def describe_generic(config: Settings, column: ColumnRef, summary: dict) -> None:
     """Number of values and the share of missing values."""
     n = summary["n"]
@@ -155,6 +267,17 @@ def describe_supported(config: Settings, column: ColumnRef, summary: dict) -> No
     count = summary["count"]
     distinct = summary["n_distinct"]
     unique = summary["n_unique"]
+    if unique is None:
+        # Value counts skipped, and the values that occur once unknown (see
+        # _skip_value_counts): not every value is known to be unique
+        summary.update(
+            {
+                "p_distinct": min(distinct / count, 1.0) if count > 0 else 0,
+                "is_unique": False,
+                "p_unique": None,
+            }
+        )
+        return
     summary.update(
         {
             "p_distinct": distinct / count if count > 0 else 0,
@@ -277,6 +400,11 @@ def describe_numeric(config: Settings, column: ColumnRef, summary: dict) -> Step
         "monotonic_decrease": raw.diff().drop_nulls().le(0).all(),
         **_finite_aggs(x),
     }
+    estimated = summary.get("n_distinct_estimated", False)
+    if estimated:
+        # Strictly monotonic without an exact distinct count
+        aggs["strict_increase"] = raw.diff().drop_nulls().gt(0).all()
+        aggs["strict_decrease"] = raw.diff().drop_nulls().lt(0).all()
     for q in quantiles:
         aggs[f"q_{q}"] = x.quantile(q, "linear")
 
@@ -319,13 +447,17 @@ def describe_numeric(config: Settings, column: ColumnRef, summary: dict) -> Step
         summary["iqr"] = summary["75%"] - summary["25%"]
     summary["cv"] = summary["std"] / summary["mean"] if summary["mean"] else np.nan
 
-    is_unique = summary.get("n_distinct") == count
     increase = bool(v["monotonic_increase"])
     decrease = bool(v["monotonic_decrease"])
     summary["monotonic_increase"] = increase
     summary["monotonic_decrease"] = decrease
-    summary["monotonic_increase_strict"] = increase and is_unique
-    summary["monotonic_decrease_strict"] = decrease and is_unique
+    if estimated:
+        summary["monotonic_increase_strict"] = bool(v["strict_increase"])
+        summary["monotonic_decrease_strict"] = bool(v["strict_decrease"])
+    else:
+        is_unique = summary.get("n_distinct") == count
+        summary["monotonic_increase_strict"] = increase and is_unique
+        summary["monotonic_decrease_strict"] = decrease and is_unique
     if summary["monotonic_increase_strict"]:
         summary["monotonic"] = 2
     elif summary["monotonic_decrease_strict"]:
@@ -487,11 +619,24 @@ def describe_categorical(config: Settings, column: ColumnRef, summary: dict) -> 
                 "pvalue": float(chi2.sf(statistic, dof)) if dof > 0 else float("nan"),
             }
     response = yield _string_requests(
-        config, column, cat.length, cat.characters, cat.words
+        config, column, cat.length, cat.characters, _words(cat.words, summary)
     )
     if not cat.redact:
         summary["first_rows"] = response.frames["first_rows"].get_column("v")
     _string_results(config, response, summary)
+
+
+def _words(enabled: bool, summary: dict) -> bool:
+    """Whether to count the words of a column.
+
+    Not for a column whose value counts were skipped: its words are mostly as
+    distinct as its values, so their counts would hold as much memory as the
+    value counts. The column is flagged ``word_counts_skipped`` instead.
+    """
+    if enabled and summary.get("value_counts_skipped"):
+        summary["word_counts_skipped"] = True
+        return False
+    return enabled
 
 
 def describe_text(config: Settings, column: ColumnRef, summary: dict) -> Step:
@@ -500,7 +645,7 @@ def describe_text(config: Settings, column: ColumnRef, summary: dict) -> Step:
         return
     text = config.vars.text
     response = yield _string_requests(
-        config, column, text.length, text.characters, text.words
+        config, column, text.length, text.characters, _words(text.words, summary)
     )
     summary["first_rows"] = response.frames["first_rows"].get_column("v")
     _string_results(config, response, summary)
