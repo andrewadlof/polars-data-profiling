@@ -21,12 +21,20 @@ lf = pl.scan_parquet("events/*.parquet")
 ProfileReport(lf, title="Events", minimal=True).to_file("events.html")
 ```
 
-A LazyFrame is never collected whole. Every statistic is a lazy query, and the queries of all columns are batched, so the
-source is read about a dozen times in total, whatever the number of columns. [How it works](architecture.md) explains the
-batching and the `engine` settings that trade memory for reads. By default (`engine={"memory_mode": "auto"}`) the
-profile estimates the size of the data and switches to the streaming engine and smaller batches when memory is tight; set
-`"low_memory"` or `"fast"` to choose. On a glob of many files, `POLARS_MAX_CONCURRENT_SCANS=1` keeps Polars from reading
-several files at once.
+A LazyFrame is never collected whole. Every statistic is a lazy query, and the queries of a group of columns (16 by
+default) are batched, so a profile of up to 16 columns reads its source about a dozen times, and each further group adds
+about five reads. [How it works](architecture.md) explains the batching and the `engine` settings that trade memory for
+reads. By default (`engine={"memory_mode": "auto"}`) the profile estimates the size of the data and switches to the
+streaming engine and smaller batches when memory is tight; set `"low_memory"` or `"fast"` to choose. `low_memory` reads
+the source more often: about 100 times for 64 columns, against 28 in `fast`.
+
+The exact value counts of a near-unique column (an id, a free-text key) hold every distinct value in memory. Skip them
+with `vars={"distinct_count": "approximate"}`: such columns then get no frequency table, top values or word counts, and
+their distinct count is exact up to 65,536 distinct values and within about 0.5% above. On a 75-column, 6-million-row
+Parquet file in `low_memory` mode, this lowered the peak from 4.1 GB to 3.2 GB. See
+[Near-unique columns](architecture.md#near-unique-columns).
+
+On a glob of many files, `POLARS_MAX_CONCURRENT_SCANS=1` keeps Polars from reading several files at once.
 
 ## The `profile` namespace
 

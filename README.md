@@ -29,9 +29,13 @@ This fork keeps the report and replaces the engine with one built on Polars Lazy
 
 - **Lazy.** Every statistic is a lazy query. A LazyFrame is never collected whole, so `scan_parquet` and `scan_csv` inputs
   only materialise aggregates.
-- **Batched.** Type inference is one `select` over all columns. Variable summaries are generators that yield their lazy
-  requests, and the requests of every column are evaluated together, one `select` and one `collect_all` per round, sharing
-  one read of the source. A profile reads its source about a dozen times, whatever the number of columns.
+- **Batched.** Type inference and the variable summaries evaluate the lazy requests of a group of columns (16 by default)
+  together, one `select` and one `collect_all` per round, sharing one read of the source. A profile of up to 16 columns
+  reads its source about a dozen times, and each further group of 16 columns adds about five reads (64 columns: 28).
+- **Memory-aware.** `engine.memory_mode` (default `auto`) switches to the streaming engine and smaller groups when the
+  data is large for the available memory, and `vars.distinct_count="approximate"` skips the value counts of near-unique
+  columns. On a 75-column, 6-million-row Parquet file, `memory_mode="low_memory"` with approximate distinct counts peaks at
+  3.2 GB, against 9.7 GB with 0.2.0's streaming settings.
 - **No pandas.** pandas is not a dependency, direct or transitive, with or without extras. CI fails if it appears in the
   resolved dependency tree, and checks that profiling never imports it.
 - **Same report.** The HTML report, its configuration and most of the API are unchanged. See
