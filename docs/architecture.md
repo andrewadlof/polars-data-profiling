@@ -121,7 +121,9 @@ in its description:
   exact. Above that, the values whose hash falls in a slice of the hash range expected to hold 65,536 of them are
   counted, and the count is scaled up to the whole range: about 0.5% off on any engine, shown as "≈ 3,795,387" and
   flagged by `n_distinct_estimated`. Either way only about 65,536 hashes are held in memory.
-- has no frequency table, top value, extreme values, imbalance or chi-square.
+- has no frequency table, top value, extreme values, imbalance or chi-square, and no word counts: the words of a
+  near-unique text column are mostly as distinct as its values, so their counts would hold as much memory. The report
+  shows "Words: Not counted", and the description `word_counts_skipped`.
 - knows its unique count (values that occur once) only when its exact distinct count equals its number of values; it
   reads "Not counted" otherwise. The UNIQUE alert is raised on exact counts only.
 - gets strict monotonicity from `diff()` when its distinct count is an estimate.

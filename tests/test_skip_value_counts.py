@@ -197,3 +197,34 @@ def test_sampled_distinct_is_accurate_on_every_engine(engine):
     small = sampled_distinct(lf.head(HASH_SAMPLE), pl.col("x"), HASH_SAMPLE)
     row = small.collect(engine=engine).row(0)
     assert row == (values.head(HASH_SAMPLE).n_unique(), True)
+
+
+def test_skipped_text_columns_skip_their_word_counts(near_unique):
+    exact = exact_report(near_unique)
+    d = run_describe(near_unique.lazy(), approximate())
+    for name in ("text", "names"):
+        assert "word_counts" in exact.variables[name]
+        assert "word_counts" not in d.variables[name]
+        assert d.variables[name]["word_counts_skipped"] is True
+    # Counted columns keep theirs
+    assert not d.variables["code"].get("word_counts_skipped")
+
+
+def test_word_counts_off_are_not_flagged(near_unique):
+    config = approximate()
+    config.vars.text.words = False
+    d = run_describe(near_unique.lazy(), config)
+    assert not any(v.get("word_counts_skipped") for v in d.variables.values())
+
+
+@pytest.mark.parametrize("preset", [{}, {"sensitive": True}])
+def test_report_says_words_were_not_counted(near_unique, preset):
+    html = ProfileReport(
+        near_unique.lazy(),
+        progress_bar=False,
+        vars={"distinct_count": "approximate"},
+        **preset,
+    ).to_html()
+    assert "<th>Words<td" in html
+    exact = ProfileReport(near_unique.lazy(), progress_bar=False, **preset).to_html()
+    assert "<th>Words<td" not in exact
