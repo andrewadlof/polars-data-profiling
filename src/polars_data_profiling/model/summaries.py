@@ -96,7 +96,7 @@ def _skips_value_counts(
     ratio = config.vars.value_counts_max_distinct_ratio
     count = n - n_missing
     return (
-        ratio is not None
+        config.vars.distinct_count == "approximate"
         and count > 0
         and estimate > exact_count_bound(config)
         and estimate > ratio * count
@@ -109,32 +109,41 @@ HASH_SAMPLE = 1 << 16
 
 
 def sampled_distinct(lf: pl.LazyFrame, expr: pl.Expr, rough: int) -> pl.LazyFrame:
-    """Estimate the distinct non-null values of ``expr`` from a slice of hashes.
+    """Count the distinct non-null values of ``expr`` through their hashes.
 
-    The values whose hash falls in the lowest ``HASH_SAMPLE / rough`` of the
-    hash range are counted exactly, and the count is scaled up: about 0.5% off
-    for a near-unique column, whatever the engine, against several percent for
-    ``approx_n_unique`` on the streaming engine (#17). Only the slice is held in
-    memory. The filter changes the length of the column, so this is a query of
-    its own, not an aggregation shared with others.
+    A column estimated (``rough``) at up to ``HASH_SAMPLE`` distinct values gets
+    all its hashes counted, which is exact: two of 65,536 64-bit hashes collide
+    with a probability of about 1e-10. Above that, the values whose hash falls
+    in the lowest ``HASH_SAMPLE / rough`` of the hash range are counted, and the
+    count is scaled up: about 0.5% off, whatever the engine, against several
+    percent for ``approx_n_unique`` on the streaming engine (#17). Either way
+    only about ``HASH_SAMPLE`` hashes are held in memory. The filter changes the
+    length of the column, so this is a query of its own, not an aggregation
+    shared with others.
 
     Returns:
-        A one-row frame with the estimate in ``estimate``.
+        A one-row frame: the count in ``n_distinct`` and whether it is exact in
+        ``exact``.
     """
     hashes = expr.drop_nulls().hash(seed=0)
     if rough <= HASH_SAMPLE:
-        # Small enough to count every hash
-        return lf.select(hashes.n_unique().cast(pl.Float64).alias("estimate"))
+        return lf.select(
+            hashes.n_unique().cast(pl.Float64).alias("n_distinct"),
+            pl.lit(True).alias("exact"),
+        )
     fraction = HASH_SAMPLE / rough
     cutoff = pl.lit(min(int(fraction * 2**64), 2**64 - 1), dtype=pl.UInt64)
     kept = hashes.filter(hashes < cutoff).n_unique()
-    return lf.select((kept.cast(pl.Float64) / fraction).round().alias("estimate"))
+    return lf.select(
+        (kept.cast(pl.Float64) / fraction).round().alias("n_distinct"),
+        pl.lit(False).alias("exact"),
+    )
 
 
 def describe_counts(config: Settings, column: ColumnRef, summary: dict) -> Step:
     """Missing values, distinct values and the value counts.
 
-    With ``vars.value_counts_max_distinct_ratio``, a first round estimates the
+    With ``vars.distinct_count="approximate"``, a first round estimates the
     distinct count (``approx_n_unique``), and near-unique columns skip the
     group-by of their values, which holds every distinct value (see
     :func:`_skips_value_counts`). Their distinct count then comes from
@@ -143,7 +152,7 @@ def describe_counts(config: Settings, column: ColumnRef, summary: dict) -> Step:
     hashable = ex.is_hashable_dtype(column.dtype) and column.dtype != pl.Null
     summary["hashable"] = hashable
     request = Request(aggs={"n_missing": column.expr.null_count()})
-    if hashable and config.vars.value_counts_max_distinct_ratio is not None:
+    if hashable and config.vars.distinct_count == "approximate":
         expr = column.expr
         response = yield Request(
             aggs={
@@ -156,11 +165,15 @@ def describe_counts(config: Settings, column: ColumnRef, summary: dict) -> Step:
         rough = int(response.values["estimate"])
         if _skips_value_counts(config, n_missing, rough, summary["n"]):
             response = yield Request(
-                frames={"estimate": sampled_distinct(column.frame, expr, rough)}
+                frames={"distinct": sampled_distinct(column.frame, expr, rough)}
             )
-            estimate = int(response.frames["estimate"].item())
+            distinct = response.frames["distinct"].row(0, named=True)
+            count = summary["n"] - n_missing
             _skip_value_counts(
-                summary, n_missing, min(estimate, summary["n"] - n_missing)
+                summary,
+                n_missing,
+                min(int(distinct["n_distinct"]), count),
+                exact=bool(distinct["exact"]),
             )
             return
     if hashable:
@@ -214,16 +227,22 @@ def describe_counts(config: Settings, column: ColumnRef, summary: dict) -> Step:
         summary["ordering"] = False
 
 
-def _skip_value_counts(summary: dict, n_missing: int, estimate: int) -> None:
-    """The count entries of a column whose value counts are skipped."""
+def _skip_value_counts(
+    summary: dict, n_missing: int, n_distinct: int, exact: bool
+) -> None:
+    """The count entries of a column whose value counts are skipped.
+
+    The values that occur once are only known when the distinct count is exact
+    and equals the number of values: then every value occurs once.
+    """
+    count = summary["n"] - n_missing
     summary.update(
         {
             "n_missing": n_missing,
-            "n_distinct": estimate,
-            "n_distinct_estimated": True,
+            "n_distinct": n_distinct,
+            "n_distinct_estimated": not exact,
             "value_counts_skipped": True,
-            # Values that occur once cannot be estimated
-            "n_unique": None,
+            "n_unique": count if exact and n_distinct == count else None,
             "_entropy": None,
             "_counts_chi_statistic": None,
             "value_counts_without_nan": ValueCounts(),
@@ -249,8 +268,8 @@ def describe_supported(config: Settings, column: ColumnRef, summary: dict) -> No
     distinct = summary["n_distinct"]
     unique = summary["n_unique"]
     if unique is None:
-        # Value counts skipped: the distinct count is an estimate, which cannot
-        # tell that every value is unique
+        # Value counts skipped, and the values that occur once unknown (see
+        # _skip_value_counts): not every value is known to be unique
         summary.update(
             {
                 "p_distinct": min(distinct / count, 1.0) if count > 0 else 0,

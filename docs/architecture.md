@@ -111,21 +111,23 @@ frequency table, smallest and largest values, entropy (imbalance) and chi-square
 group-by holds about one entry per row. An exact distinct count would hold as much, so the only lighter alternative is an
 estimate.
 
-`vars.value_counts_max_distinct_ratio` (off by default, since it changes the report) skips the group-by of columns whose
-estimated distinct count (`approx_n_unique`) exceeds that share of their values, and inference's exact count bound (110 by
-default), so small columns and those near a type threshold are always counted. A skipped column:
+`vars.distinct_count` chooses between the two. `"exact"`, the default, counts the values of every column.
+`"approximate"` skips the group-by of near-unique columns: those whose estimated distinct count (`approx_n_unique`) exceeds
+`vars.value_counts_max_distinct_ratio` of their values (0.5 by default) and inference's exact count bound (110 by default),
+so small columns and those near a type threshold are always counted. A skipped column, flagged by `value_counts_skipped`
+in its description:
 
-- shows its distinct count as an estimate ("≈ 3,795,387"), flagged by `n_distinct_estimated` in its description, with
-  `value_counts_skipped`.
-- has no frequency table, top value, extreme values, imbalance or chi-square, and its unique count reads "Not counted".
-- raises no UNIQUE alert, since an estimate cannot tell that every value is unique. HIGH_CARDINALITY still works.
-- gets strict monotonicity from `diff()` instead of the distinct count.
+- has its distinct values counted through their hashes. Up to 65,536 distinct values every hash is counted, which is
+  exact. Above that, the values whose hash falls in a slice of the hash range expected to hold 65,536 of them are
+  counted, and the count is scaled up to the whole range: about 0.5% off on any engine, shown as "≈ 3,795,387" and
+  flagged by `n_distinct_estimated`. Either way only about 65,536 hashes are held in memory.
+- has no frequency table, top value, extreme values, imbalance or chi-square.
+- knows its unique count (values that occur once) only when its exact distinct count equals its number of values; it
+  reads "Not counted" otherwise. The UNIQUE alert is raised on exact counts only.
+- gets strict monotonicity from `diff()` when its distinct count is an estimate.
 
-The estimate shown is not `approx_n_unique`, which is about 6.5% off on average, and up to 19% in our tests, on the
-streaming engine of polars 2.2 ([#17](https://github.com/andrewadlof/polars-data-profiling/issues/17)). The values whose
-hash falls in a slice of the hash range expected to hold 65,536 of them are counted exactly, and the count is scaled up
-to the whole range. The error is about 0.5% on any engine, and only the slice is held in memory. Columns with fewer
-distinct values than that are counted exactly through their hashes.
+The count shown is not `approx_n_unique` itself, which is about 6.5% off on average, and up to 19% in our tests, on the
+streaming engine of polars 2.2 ([#17](https://github.com/andrewadlof/polars-data-profiling/issues/17)).
 
 The missing-values matrix counts the non-null values of each column in at most 200 bands of rows, through a group-by over
 `with_row_index`, so it holds one count per band and column.
