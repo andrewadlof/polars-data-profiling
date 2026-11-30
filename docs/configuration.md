@@ -56,7 +56,7 @@ and the minimal preset in
 | ----------------------- | ------- | ------------------------------------------------------------------------------- |
 | `engine.share_scans`    | `True`  | Queries collected together read the source once (a shared `cache()` node)       |
 | `engine.collect_engine` | `auto`  | Polars engine used to collect: `auto`, `in-memory`, `streaming` or `gpu`        |
-| `engine.max_columns_per_pass` | `None` | Most columns aggregated in one pass (inference and summaries). Lower peak memory on wide tables, one more read of the source per group |
+| `engine.max_columns_per_pass` | `16` | Most columns aggregated in one pass (inference and summaries). Lower peak memory on wide tables, one more read of the source per group |
 
 See [How it works](architecture.md#shared-scans) for the trade-off.
 

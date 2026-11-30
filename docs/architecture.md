@@ -24,7 +24,8 @@ the probe only counts their values and measures their size.
 
 `engine.max_columns_per_pass` splits the probe, and the summary rounds, into groups of columns evaluated one after the
 other. On wide tables this lowers peak memory several times over (a 75-column, 3-million-row Parquet file: the probe's added
-peak falls from 5.8 GB to 1.4 GB with groups of 8), at the cost of one read of the source per group.
+peak falls from 5.8 GB to 2.1 GB with the default groups of 16, and to 1.4 GB with groups of 8), at the cost of one read
+of the source per group. `None` evaluates all columns together.
 
 The typeset then walks its relations (a tree of identity relations with inference relations between types, after
 [visions](https://github.com/dylan-profiler/visions)) using those facts only. A relation that converts a column returns a new

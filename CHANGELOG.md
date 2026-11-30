@@ -9,8 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- `engine.max_columns_per_pass` setting: type inference and the variable summaries aggregate at most that many columns in
-  one pass, which lowers peak memory on wide tables.
+- `engine.max_columns_per_pass` setting (default 16): type inference and the variable summaries aggregate at most that
+  many columns in one pass, which lowers peak memory on wide tables. `None` restores a single pass over all columns.
 
 ### Changed
 

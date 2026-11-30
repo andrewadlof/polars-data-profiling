@@ -376,7 +376,7 @@ class Engine(BaseModel):
     # and variable summaries). None: all of them. On very wide tables a bound
     # lowers peak memory; a projected source (Parquet) makes the extra passes
     # cheap.
-    max_columns_per_pass: int | None = None
+    max_columns_per_pass: int | None = 16
 
 
 class Report(BaseModel):

@@ -119,9 +119,15 @@ def test_probe_is_a_single_pass(counting_scan):
         {f"c{i}": [str(j) for j in range(N)] for i in range(10)}
         | {f"n{i}": list(range(N)) for i in range(10)}
     )
+    config = Settings()
+    config.engine.max_columns_per_pass = None
+    lf, reads = counting_scan(data)
+    probe_frame(config, lf)
+    assert len(reads) == 1
+    # By default, at most 16 columns per pass
     lf, reads = counting_scan(data)
     probe_frame(Settings(), lf)
-    assert len(reads) == 1
+    assert len(reads) == 2
 
 
 def test_date_columns_get_a_second_probe_pass(counting_scan):
