@@ -20,8 +20,11 @@ ydata-profiling and pandas-profiling) with the pandas and Spark backends replace
 LazyFrames:
 
 - **Lazy.** Every statistic is a lazy query. A LazyFrame is never collected whole.
-- **Batched.** The queries of all columns are evaluated together, so a profile reads its source about a dozen times,
-  whatever the number of columns.
+- **Batched.** The queries of a group of columns (16 by default) are evaluated together, so a profile of up to 16 columns
+  reads its source about a dozen times, and each further group adds about five reads.
+- **Memory-aware.** `engine.memory_mode` picks the engine and the group size from the size of the data, and
+  `vars.distinct_count="approximate"` skips the value counts of near-unique columns. See
+  [Large data](usage.md#large-data-pass-a-lazyframe).
 - **No pandas.** pandas is not a dependency, direct or transitive. CI fails if it ever appears in the dependency tree.
 - **Same report.** The HTML report, its configuration and most of the API are unchanged.
 
