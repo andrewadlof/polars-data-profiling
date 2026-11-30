@@ -59,10 +59,12 @@ def describe_numeric(config, column, summary):
     response = yield Request(frames={"hist": histogram_query(column, bins)})
 ```
 
-`run_plans` advances the plans of all columns together. In every round it gathers the requests of every waiting plan,
-evaluates all scalar aggregations in one `select` and all queries (value counts, histograms, character and word counts) in
-one `collect_all`, then sends each plan its results. Histograms need the minimum and maximum first, so numeric columns take
-two rounds. A whole frame is summarised in two or three rounds.
+`run_plans` advances the plans of all columns in lock step. In every round it gathers the requests of every waiting plan
+and, for each group of at most `engine.max_columns_per_pass` columns in turn, evaluates the group's scalar aggregations in
+one `select` and its queries (value counts, histograms, character and word counts) in one `collect_all`, then sends each
+plan its results. Histograms need the minimum and maximum first, so numeric columns take two rounds. A whole frame is
+summarised in two or three rounds (one more with `vars.distinct_count="approximate"`, which estimates distinct counts
+first), each reading the source once per group.
 
 The summarizer maps each type to its plans, and a type runs the plans of its parent type first. A custom summarizer can add
 plans (generators, batched like the built-in ones) or plain functions that materialise what they need with
