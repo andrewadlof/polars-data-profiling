@@ -2,6 +2,8 @@ from polars_data_profiling.config import Settings
 from polars_data_profiling.report.formatters import (
     fmt,
     fmt_bytesize,
+    fmt_counted,
+    fmt_distinct,
     fmt_number,
     fmt_numeric,
     fmt_percent,
@@ -30,7 +32,7 @@ def render_categorical_frequency(
         [
             {
                 "name": "Unique",
-                "value": fmt_number(summary["n_unique"]),
+                "value": fmt_counted(fmt_number, summary["n_unique"]),
                 "hint": help(
                     "The number of unique values (all values that occur exactly once in the dataset)."
                 ),
@@ -38,7 +40,7 @@ def render_categorical_frequency(
             },
             {
                 "name": "Unique (%)",
-                "value": fmt_percent(summary["p_unique"]),
+                "value": fmt_counted(fmt_percent, summary["p_unique"]),
                 "alert": "p_unique" in summary["alert_fields"],
             },
         ],
@@ -351,7 +353,7 @@ def render_categorical(config: Settings, summary: dict) -> dict:
         [
             {
                 "name": "Distinct",
-                "value": fmt(summary["n_distinct"]),
+                "value": fmt_distinct(summary),
                 "alert": "n_distinct" in summary["alert_fields"],
             },
             {

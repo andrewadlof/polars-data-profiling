@@ -145,6 +145,12 @@ class Univariate(BaseModel):
     file: FileVars = FileVars()
     url: UrlVars = UrlVars()
     timeseries: TimeseriesVars = TimeseriesVars()
+    # Skip the exact value counts of near-unique columns: those whose estimated
+    # distinct count exceeds this share of their values (and inference's exact
+    # count bound). Their distinct count is then an estimate, and they get no
+    # frequency table, top value, unique count or extreme values. Exact value
+    # counts hold every distinct value in memory. None: always count.
+    value_counts_max_distinct_ratio: float | None = None
 
 
 class MissingPlot(BaseModel):

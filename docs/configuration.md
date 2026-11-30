@@ -41,6 +41,7 @@ and the minimal preset in
 | `vars.bool.mappings`                       | yes/no, t/f, y/n, true/false | Strings read as booleans                         |
 | `vars.url.active`, `vars.path.active`      | `False`  | Detect URL and path columns (on in `explorative`)                    |
 | `vars.timeseries.active`                   | `False`  | Time-series mode (`tsmode=True`)                                     |
+| `vars.value_counts_max_distinct_ratio`     | `None`   | Skip the exact value counts of columns whose estimated distinct count exceeds this share of their values (for example `0.5`). Lowers memory on large near-unique columns; their distinct count becomes an estimate (see [How it works](architecture.md#near-unique-columns)) |
 | `correlations.<name>.calculate`            | `auto` only | `auto`, `pearson`, `spearman`, `kendall`, `cramers`               |
 | `interactions.continuous`                  | `True`   | Scatter plots between numeric columns                                |
 | `missing_diagrams`                         | all on   | `bar`, `matrix`, `heatmap`                                           |
