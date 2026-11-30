@@ -9,10 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- `vars.value_counts_max_distinct_ratio` setting (off by default): columns whose estimated distinct count exceeds this
-  share of their values skip their exact value counts, which hold every distinct value in memory. Their distinct count
-  becomes an estimate within about 0.5% (an exact count over a slice of the hash range, scaled up), shown as "≈", and
-  they get no frequency table, top value, unique count, extreme values or UNIQUE alert (closes #16).
+- `vars.distinct_count` setting: `"exact"` (default, unchanged reports) or `"approximate"`. In approximate mode, columns
+  whose estimated distinct count exceeds `vars.value_counts_max_distinct_ratio` (default 0.5) of their values skip their
+  value counts, which hold every distinct value in memory: they get no frequency table, top value or extreme values.
+  Their distinct count is counted through their hashes, exact up to 65,536 distinct values and within about 0.5% above
+  (shown as "≈", without a UNIQUE alert) (closes #16).
 - `engine.memory_mode` setting (`auto`, `fast` or `low_memory`), which picks how queries run, never what the report
   contains. `low_memory` uses the streaming engine, 4 columns per pass and a separate select for the date sample of type
   inference. `auto`, the default, estimates the size of the data and the available memory (system and container limit)

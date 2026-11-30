@@ -305,7 +305,7 @@ def fmt(value: Any) -> str:
 
 def fmt_distinct(summary: dict) -> str | list[str]:
     """The distinct count of a variable, marked when it is an estimate (value
-    counts skipped, see ``vars.value_counts_max_distinct_ratio``).
+    counts skipped, see ``vars.distinct_count="approximate"``).
 
     In a comparison report the values are lists, one per report.
     """
