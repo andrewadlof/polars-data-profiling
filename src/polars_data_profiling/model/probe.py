@@ -21,7 +21,6 @@ facts the profile needs from them.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -86,16 +85,19 @@ def exact_count_bound(config: Settings) -> int:
     """Estimated distinct counts at or below this bound are counted exactly.
 
     Inference compares distinct counts with ``vars.num.low_categorical_threshold``
-    and ``vars.cat.cardinality_threshold``. The relative error of
-    ``approx_n_unique`` is about 1%, so a column estimated above the largest
-    threshold plus a 10% margin is above it. Below the bound the count is exact,
-    and cheap: the hash set of a low-cardinality column is small.
+    and ``vars.cat.cardinality_threshold``. A column is taken to be above them
+    when its estimate exceeds twice the largest threshold plus 10 (110 with the
+    defaults), so only an overestimate of more than 100% can misclassify one.
+    The relative error of ``approx_n_unique`` is under 1% on the in-memory
+    engine, but about 6.5% (RMS, up to 19% in 300 trials) on the streaming
+    engine of polars 2.2 (#17). Below the bound the count is exact, and cheap:
+    the hash set of a low-cardinality column is small.
     """
     threshold = max(
         config.vars.num.low_categorical_threshold,
         config.vars.cat.cardinality_threshold,
     )
-    return math.ceil(threshold * 1.1) + 10
+    return 2 * threshold + 10
 
 
 def _distinct_counts(name: str, dtype: pl.DataType, exact: bool) -> dict[str, pl.Expr]:

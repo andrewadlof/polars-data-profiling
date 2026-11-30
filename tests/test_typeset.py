@@ -116,8 +116,9 @@ def test_explain_type_reports_the_traversal():
 
 def test_probe_is_a_single_pass(counting_scan):
     data = pl.DataFrame(
-        {f"c{i}": [str(j) for j in range(N)] for i in range(10)}
-        | {f"n{i}": list(range(N)) for i in range(10)}
+        # Above the exact count bound (110), so no second pass
+        {f"c{i}": [str(j) for j in range(2 * N)] for i in range(10)}
+        | {f"n{i}": list(range(2 * N)) for i in range(10)}
     )
     config = Settings()
     config.engine.max_columns_per_pass = None
@@ -181,7 +182,8 @@ def test_declared_column_without_values_is_inferred():
 
 
 def test_max_columns_per_pass_splits_the_probe(counting_scan):
-    data = pl.DataFrame({f"n{i}": list(range(N)) for i in range(6)})
+    # Above the exact count bound (110), so no second pass
+    data = pl.DataFrame({f"n{i}": list(range(2 * N)) for i in range(6)})
     lf, reads = counting_scan(data)
     config = Settings()
     config.engine.max_columns_per_pass = 2
@@ -192,3 +194,29 @@ def test_max_columns_per_pass_splits_the_probe(counting_scan):
     assert {k: c.facts for k, c in split.items()} == {
         k: c.facts for k, c in together.items()
     }
+
+
+@pytest.mark.parametrize(
+    ("n_distinct", "expected"), [(50, "Categorical"), (51, "Text")]
+)
+def test_threshold_survives_overestimated_distinct_counts(
+    monkeypatch, n_distinct, expected
+):
+    # #17: the streaming engine's estimates are off by up to about 20%. Even an
+    # overestimate of 60% (80 for 50) stays under the exact count bound.
+    from polars_data_profiling.model import probe
+
+    distinct_counts = probe._distinct_counts
+
+    def overestimated(name, dtype, exact):
+        counts = distinct_counts(name, dtype, exact)
+        if exact:
+            return counts
+        return {
+            k: (v.cast(pl.Float64) * 1.6).round().cast(pl.UInt32)
+            for k, v in counts.items()
+        }
+
+    monkeypatch.setattr(probe, "_distinct_counts", overestimated)
+    values = [f"value {i % n_distinct}" for i in range(20 * n_distinct)]
+    assert infer(pl.Series("c", values))[0] == expected
