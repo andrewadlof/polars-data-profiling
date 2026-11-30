@@ -1,4 +1,4 @@
-"""Facts about every column, computed in one lazy pass, for type inference.
+"""Facts about every column, computed in one or two lazy passes, for type inference.
 
 Type inference asks questions such as "do all non-null values of this string
 column parse as numbers?" or "how many distinct values does it have?". Rather
@@ -9,10 +9,20 @@ in a single ``LazyFrame.select``. The typeset then walks its relations on
 :class:`InferenceColumn` objects that carry these facts, and transformers
 return new *expressions* (e.g. the parse of a string column as numbers) rather
 than converted data.
+
+Memory: an exact distinct count keeps a hash set of every value of its column,
+and one select holds the sets of all columns at once. Inference only compares
+distinct counts with small thresholds, so the first pass estimates them
+(``approx_n_unique``, a fixed-size sketch) and a second pass counts exactly the
+columns estimated close to or below a threshold (see
+:func:`exact_count_bound`). Columns whose type the user declared get only the
+facts the profile needs from them.
 """
 
 from __future__ import annotations
 
+import math
+from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -20,6 +30,7 @@ import polars as pl
 
 from polars_data_profiling.config import Settings
 from polars_data_profiling.model import expressions as ex
+from polars_data_profiling.model.engine import chunks
 from polars_data_profiling.utils.collect import collect
 
 
@@ -71,17 +82,59 @@ def _autocorrelation(expr: pl.Expr, lag: int) -> pl.Expr:
     return pl.corr(expr.filter(complete), lagged.filter(complete))
 
 
-def _column_facts(
-    config: Settings, name: str, dtype: pl.DataType
-) -> dict[str, pl.Expr]:
-    """The fact expressions of one column."""
+def exact_count_bound(config: Settings) -> int:
+    """Estimated distinct counts at or below this bound are counted exactly.
+
+    Inference compares distinct counts with ``vars.num.low_categorical_threshold``
+    and ``vars.cat.cardinality_threshold``. The relative error of
+    ``approx_n_unique`` is about 1%, so a column estimated above the largest
+    threshold plus a 10% margin is above it. Below the bound the count is exact,
+    and cheap: the hash set of a low-cardinality column is small.
+    """
+    threshold = max(
+        config.vars.num.low_categorical_threshold,
+        config.vars.cat.cardinality_threshold,
+    )
+    return math.ceil(threshold * 1.1) + 10
+
+
+def _distinct_counts(name: str, dtype: pl.DataType, exact: bool) -> dict[str, pl.Expr]:
+    """Distinct non-null values of a column (and of its parse as numbers)."""
+
+    def distinct(expr: pl.Expr) -> pl.Expr:
+        values = expr.drop_nulls()
+        return values.n_unique() if exact else values.approx_n_unique()
+
+    col = pl.col(name)
+    counts: dict[str, pl.Expr] = {}
+    if ex.is_hashable_dtype(dtype) and dtype != pl.Null:
+        counts["n_unique"] = distinct(col)
+    if ex.is_string_dtype(dtype):
+        counts["num_n_unique"] = distinct(ex.parse_numeric(col))
+    return counts
+
+
+def _declared_facts(name: str, dtype: pl.DataType) -> dict[str, pl.Expr]:
+    """The facts of a column whose type the user declared.
+
+    The declared type replaces inference, so only the non-null count (a column
+    without values is inferred all the same) and the memory size are needed.
+    """
     col = pl.col(name)
     facts: dict[str, pl.Expr] = {"count": col.count()}
-    if ex.is_hashable_dtype(dtype) and dtype != pl.Null:
-        facts["n_unique"] = col.drop_nulls().n_unique()
     size = ex.estimated_size(col, dtype)
     if size is not None:
         facts["memory_size"] = size
+    return facts
+
+
+def _column_facts(
+    config: Settings, name: str, dtype: pl.DataType
+) -> dict[str, pl.Expr]:
+    """The fact expressions of one column (distinct counts are estimates)."""
+    col = pl.col(name)
+    facts = _declared_facts(name, dtype)
+    facts.update(_distinct_counts(name, dtype, exact=False))
 
     timeseries = config.vars.timeseries
     if ex.is_numeric_dtype(dtype) and timeseries.active:
@@ -99,7 +152,6 @@ def _column_facts(
         number = ex.parse_numeric(col)
         facts["num_ok"] = (raw_number.is_not_null() | col.is_null()).all()
         facts["num_count"] = number.count()
-        facts["num_n_unique"] = number.drop_nulls().n_unique()
         if timeseries.active:
             for lag in timeseries.lags:
                 facts[f"num_autocorr_{lag}"] = _autocorrelation(number, lag)
@@ -125,6 +177,7 @@ def _date_facts(name: str) -> dict[str, pl.Expr]:
     """Full-column date facts of a string column whose sample parsed as dates.
 
     Every non-empty value must parse; empty strings become missing values.
+    The distinct count is an estimate: no inference threshold applies to it.
     """
     col = pl.col(name)
     date = ex.parse_datetime(col)
@@ -133,60 +186,103 @@ def _date_facts(name: str) -> dict[str, pl.Expr]:
     return {
         "dt_ok": (parsed | col.is_null() | (col.str.strip_chars() == "")).all(),
         "dt_count": date.count(),
-        "dt_n_unique": date.drop_nulls().n_unique(),
+        "dt_n_unique": date.drop_nulls().approx_n_unique(),
         "dt_digits": col.filter(parsed).str.contains(r"\d").all(),
         "dt_plain_numbers": number.filter(parsed).is_not_null().all(),
     }
 
 
 def _evaluate_facts(
-    frame: pl.LazyFrame, facts: dict[str, dict[str, pl.Expr]]
+    frame: pl.LazyFrame,
+    facts: dict[str, dict[str, pl.Expr]],
+    max_columns_per_pass: int | None = None,
 ) -> dict[str, dict[str, Any]]:
-    """Evaluate the fact expressions of several columns in one select."""
-    exprs: list[pl.Expr] = []
-    keys: list[tuple[str, str]] = []
-    for name, column_facts in facts.items():
-        for fact, expr in column_facts.items():
-            keys.append((name, fact))
-            exprs.append(expr.alias(f"__fact_{len(keys)}"))
+    """Evaluate the fact expressions of several columns.
+
+    The facts of at most ``max_columns_per_pass`` columns go in one select (all
+    of them when ``None``). The selects run one after the other, so only the
+    aggregation state of one group is held at a time.
+    """
     values: dict[str, dict[str, Any]] = {name: {} for name in facts}
-    if exprs:
-        row = collect(frame.select(exprs)).row(0)
-        for (name, fact), value in zip(keys, row):
-            values[name][fact] = value
+    for group in chunks(list(facts), max_columns_per_pass):
+        exprs: list[pl.Expr] = []
+        keys: list[tuple[str, str]] = []
+        for name in group:
+            for fact, expr in facts[name].items():
+                keys.append((name, fact))
+                exprs.append(expr.alias(f"__fact_{len(keys)}"))
+        if exprs:
+            row = collect(frame.select(exprs)).row(0)
+            for (name, fact), value in zip(keys, row):
+                values[name][fact] = value
     return values
 
 
 def probe_frame(
-    config: Settings, frame: pl.LazyFrame, schema: pl.Schema | None = None
+    config: Settings,
+    frame: pl.LazyFrame,
+    schema: pl.Schema | None = None,
+    declared: Collection[str] = (),
 ) -> tuple[int, dict[str, InferenceColumn]]:
-    """Compute the inference facts of every column in one pass.
+    """Compute the inference facts of every column.
 
-    A second pass computes the date facts of the string columns whose first
-    values parse as dates (none in most frames).
+    The first pass computes every fact, with estimated distinct counts. A second
+    pass, over the columns that need it, counts exactly the distinct values of
+    the columns estimated at or below :func:`exact_count_bound`, and computes
+    the date facts of the string columns whose first values parse as dates.
+    Frames whose columns all have many distinct values need no second pass.
 
     Args:
         config: report settings.
         frame: the preprocessed LazyFrame.
         schema: its schema, if already known.
+        declared: columns whose type the user declared (``type_schema``). They
+            get only their count and memory size, unless they have no values:
+            the declared type does not apply then, and they are inferred.
 
     Returns:
         The number of rows and an :class:`InferenceColumn` per column.
     """
     schema = schema if schema is not None else frame.collect_schema()
+    max_columns = config.engine.max_columns_per_pass
     facts_exprs = {
-        name: _column_facts(config, name, dtype) for name, dtype in schema.items()
+        name: (
+            _declared_facts(name, dtype)
+            if name in declared
+            else _column_facts(config, name, dtype)
+        )
+        for name, dtype in schema.items()
     }
     facts_exprs["__table"] = {"n": pl.len()}
-    by_column = _evaluate_facts(frame, facts_exprs)
+    by_column = _evaluate_facts(frame, facts_exprs, max_columns)
     n_rows = int(by_column.pop("__table")["n"])
 
-    date_candidates = [
-        name for name, facts in by_column.items() if facts.get("dt_sample_ok")
-    ]
-    for name, facts in _evaluate_facts(
-        frame, {name: _date_facts(name) for name in date_candidates}
-    ).items():
+    bound = exact_count_bound(config)
+    second_pass: dict[str, dict[str, pl.Expr]] = {}
+    for name, facts in by_column.items():
+        dtype = schema[name]
+        if name in declared:
+            if not facts.get("count"):
+                # No values: inferred after all, from the facts inference reads
+                second_pass[name] = {
+                    key: expr
+                    for key, expr in _column_facts(config, name, dtype).items()
+                    if key not in facts
+                } | _distinct_counts(name, dtype, exact=True)
+            continue
+        # Exact counts where a threshold may apply: an estimate of 0 is exact,
+        # and the numbers parsed from strings count only if all values parse
+        exprs = {
+            key: expr
+            for key, expr in _distinct_counts(name, dtype, exact=True).items()
+            if 0 < (facts.get(key) or 0) <= bound
+            and (key != "num_n_unique" or facts.get("num_ok"))
+        }
+        if facts.get("dt_sample_ok"):
+            exprs.update(_date_facts(name))
+        if exprs:
+            second_pass[name] = exprs
+    for name, facts in _evaluate_facts(frame, second_pass, max_columns).items():
         by_column[name].update(facts)
 
     columns = {}

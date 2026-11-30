@@ -7,6 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `engine.max_columns_per_pass` setting: type inference and the variable summaries aggregate at most that many columns in
+  one pass, which lowers peak memory on wide tables.
+
+### Changed
+
+- Type inference estimates distinct counts (`approx_n_unique`) and counts exactly only the columns near or below an
+  inference threshold, so inferred types are unchanged and wide, high-cardinality tables need much less memory.
+- Columns declared in `type_schema` are no longer probed for inference (only their count and memory size).
+- The smallest and largest values of each column come from `bottom_k`/`top_k` instead of a full sort.
+
 ## [0.1.0] - 2026-11-25
 
 First release of the fork of [fg-data-profiling](https://github.com/Data-Centric-AI-Community/fg-data-profiling) (at

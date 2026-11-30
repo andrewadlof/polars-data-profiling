@@ -92,3 +92,14 @@ def test_custom_summarizer_with_plain_and_lazy_steps(config):
     )
     assert d.variables["x"]["my_max"] == 5.5
     assert d.variables["x"]["n_big"] == 5
+
+
+def test_max_columns_per_pass_gives_the_same_profile(config):
+    data = frame(8)
+    expected = run_describe(data, Settings(progress_bar=False))
+    config.engine.max_columns_per_pass = 3
+    d = run_describe(data, config)
+    for name, variable in expected.variables.items():
+        assert d.variables[name]["type"] == variable["type"]
+        assert d.variables[name]["n_distinct"] == variable["n_distinct"]
+        assert d.variables[name].get("mean") == pytest.approx(variable.get("mean"))
