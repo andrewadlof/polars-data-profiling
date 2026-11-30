@@ -14,6 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Duplicate rows are found by grouping a hash of each row, then grouping by their values only the rows whose hash repeats.
+  Results are unchanged, and a wide table with no duplicates no longer keeps a copy of its rows in memory (closes #7).
 - Type inference estimates distinct counts (`approx_n_unique`) and counts exactly only the columns near or below an
   inference threshold, so inferred types are unchanged and wide, high-cardinality tables need much less memory.
 - Columns declared in `type_schema` are no longer probed for inference (only their count and memory size).
