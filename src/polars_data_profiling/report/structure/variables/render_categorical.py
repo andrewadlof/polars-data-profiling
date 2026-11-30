@@ -8,6 +8,7 @@ from polars_data_profiling.report.formatters import (
     fmt_numeric,
     fmt_percent,
     help,
+    words_skipped_rows,
 )
 from polars_data_profiling.report.presentation.core import (
     HTML,
@@ -376,6 +377,7 @@ def render_categorical(config: Settings, summary: dict) -> dict:
                 "value": fmt_bytesize(summary["memory_size"]),
                 "alert": False,
             },
+            *words_skipped_rows(summary),
         ],
         style=config.html.style,
     )

@@ -619,11 +619,24 @@ def describe_categorical(config: Settings, column: ColumnRef, summary: dict) -> 
                 "pvalue": float(chi2.sf(statistic, dof)) if dof > 0 else float("nan"),
             }
     response = yield _string_requests(
-        config, column, cat.length, cat.characters, cat.words
+        config, column, cat.length, cat.characters, _words(cat.words, summary)
     )
     if not cat.redact:
         summary["first_rows"] = response.frames["first_rows"].get_column("v")
     _string_results(config, response, summary)
+
+
+def _words(enabled: bool, summary: dict) -> bool:
+    """Whether to count the words of a column.
+
+    Not for a column whose value counts were skipped: its words are mostly as
+    distinct as its values, so their counts would hold as much memory as the
+    value counts. The column is flagged ``word_counts_skipped`` instead.
+    """
+    if enabled and summary.get("value_counts_skipped"):
+        summary["word_counts_skipped"] = True
+        return False
+    return enabled
 
 
 def describe_text(config: Settings, column: ColumnRef, summary: dict) -> Step:
@@ -632,7 +645,7 @@ def describe_text(config: Settings, column: ColumnRef, summary: dict) -> Step:
         return
     text = config.vars.text
     response = yield _string_requests(
-        config, column, text.length, text.characters, text.words
+        config, column, text.length, text.characters, _words(text.words, summary)
     )
     summary["first_rows"] = response.frames["first_rows"].get_column("v")
     _string_results(config, response, summary)

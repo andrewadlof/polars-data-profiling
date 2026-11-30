@@ -332,6 +332,14 @@ def fmt_counted(formatter: Callable[[Any], str], value: Any) -> str | list[str]:
 NOT_COUNTED = "Not counted"
 
 
+def words_skipped_rows(summary: dict) -> list[dict]:
+    """A "Words: Not counted" table row when the word counts of a variable were
+    skipped (in any of the reports, in a comparison)."""
+    flag = summary.get("word_counts_skipped")
+    skipped = any(flag) if isinstance(flag, list) else bool(flag)
+    return [{"name": "Words", "value": NOT_COUNTED, "alert": False}] if skipped else []
+
+
 @list_args
 def fmt_monotonic(value: int) -> str:
     if value == 2:

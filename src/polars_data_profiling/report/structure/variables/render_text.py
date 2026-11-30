@@ -6,6 +6,7 @@ from polars_data_profiling.report.formatters import (
     fmt_bytesize,
     fmt_distinct,
     fmt_percent,
+    words_skipped_rows,
 )
 from polars_data_profiling.report.presentation.core import (
     Container,
@@ -88,6 +89,7 @@ def render_text(config: Settings, summary: dict[str, Any]) -> dict[str, Any]:
                 "value": fmt_bytesize(summary["memory_size"]),
                 "alert": False,
             },
+            *words_skipped_rows(summary),
         ],
         style=config.html.style,
     )
