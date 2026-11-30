@@ -139,7 +139,7 @@ def get_series_descriptions(
         typed.frame,
         plans,
         on_done=done,
-        max_plans_per_pass=config.engine.max_columns_per_pass,
+        max_plans_per_pass=config.engine.columns_per_pass,
     )
     descriptions = {}
     for name in typed.types:

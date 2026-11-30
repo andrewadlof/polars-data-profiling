@@ -49,8 +49,9 @@ def frame(n_cols: int, n_rows: int = 300) -> pl.DataFrame:
 def test_source_reads_do_not_grow_with_columns(config, counting_scan, n_cols):
     lf, reads = counting_scan(frame(n_cols))
     run_describe(lf, config)
-    # probe + summary rounds + correlations, scatter, missing, sample, duplicates
-    assert len(reads) <= 12
+    # size estimate (row count, first rows), probe, summary rounds,
+    # correlations, scatter, missing, sample, duplicates
+    assert len(reads) <= 14
 
 
 def test_without_shared_scans_queries_read_their_own_columns(config, counting_scan):

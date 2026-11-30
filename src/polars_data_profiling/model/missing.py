@@ -11,6 +11,7 @@ import numpy as np
 import polars as pl
 
 from polars_data_profiling.config import Settings
+from polars_data_profiling.model.engine import chunks
 from polars_data_profiling.utils.collect import collect
 from polars_data_profiling.visualisation.charts.builders import MAX_MATRIX_BANDS
 from polars_data_profiling.visualisation.missing import (
@@ -36,23 +37,29 @@ def missing_matrix(
 ) -> str:
     """Share of non-missing values per column in horizontal bands of rows.
 
-    The rows are split into at most ``MAX_MATRIX_BANDS`` bands and the shares
-    are computed with one lazy group-by, so only a small matrix is collected.
+    The rows are split into at most ``MAX_MATRIX_BANDS`` bands and the values
+    of each band are counted by a lazy group-by over a row index, so only a
+    small matrix is collected and the streaming engine holds one count per band
+    and column. Each query counts at most ``engine.max_columns_per_pass``
+    columns.
     """
     columns = list(variables)
     n_bands = max(1, min(MAX_MATRIX_BANDS, n_rows))
-    band = (pl.int_range(pl.len(), dtype=pl.Int64) * n_bands // max(n_rows, 1)).alias(
-        "__band"
-    )
-    shares = collect(
-        df.select(band, *[pl.col(c).is_not_null().cast(pl.Float64) for c in columns])
-        .group_by("__band")
-        .mean()
-        .sort("__band")
-    )
-    bands = shares.get_column("__band").to_numpy()
+    band = (pl.col("__band").cast(pl.Int64) * n_bands // max(n_rows, 1)).alias("__band")
+    indexed = df.with_row_index("__band")
     fractions = np.ones((n_bands, len(columns)))
-    fractions[bands] = shares.select(columns).to_numpy()
+    start = 0
+    for group in chunks(columns, config.engine.columns_per_pass):
+        shares = collect(
+            indexed.group_by(band)
+            .agg(pl.len().alias("__n"), *[pl.col(c).count() for c in group])
+            .select("__band", *[(pl.col(c) / pl.col("__n")).alias(c) for c in group])
+            .sort("__band")
+        )
+        bands = shares.get_column("__band").to_numpy()
+        stop = start + len(group)
+        fractions[bands, start:stop] = shares.select(group).to_numpy()
+        start = stop
     return plot_missing_matrix(config, notnull=fractions, columns=columns, nrows=n_rows)
 
 
