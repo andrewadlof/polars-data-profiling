@@ -271,7 +271,8 @@ class HighCardinalityAlert(Alert):
 
     def _get_description(self) -> str:
         if self.values is not None:
-            return f"[{self.column_name}] has {self.values['n_distinct']:} ({fmt_percent(self.values['p_distinct'])}) distinct values"
+            about = "about " if self.values.get("n_distinct_estimated") else ""
+            return f"[{self.column_name}] has {about}{self.values['n_distinct']:} ({fmt_percent(self.values['p_distinct'])}) distinct values"
         else:
             return f"[{self.column_name}] has a high cardinality"
 
@@ -677,7 +678,10 @@ def generic_alerts(summary: dict) -> list[Alert]:
 def supported_alerts(summary: dict) -> list[Alert]:
     alerts: list[Alert] = []
 
-    if summary.get("n_distinct", np.nan) == summary["n"]:
+    # An estimated distinct count cannot tell that every value is unique
+    if summary.get("n_distinct", np.nan) == summary["n"] and not summary.get(
+        "n_distinct_estimated"
+    ):
         alerts.append(UniqueAlert())
     if summary.get("n_distinct", np.nan) == 1:
         alerts.append(ConstantAlert(summary))

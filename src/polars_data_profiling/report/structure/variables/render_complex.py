@@ -2,6 +2,7 @@ from polars_data_profiling.config import Settings
 from polars_data_profiling.report.formatters import (
     fmt,
     fmt_bytesize,
+    fmt_distinct,
     fmt_numeric,
     fmt_percent,
 )
@@ -32,7 +33,7 @@ def render_complex(config: Settings, summary: dict) -> dict:
 
     table1 = Table(
         [
-            {"name": "Distinct", "value": fmt(summary["n_distinct"])},
+            {"name": "Distinct", "value": fmt_distinct(summary)},
             {
                 "name": "Distinct (%)",
                 "value": fmt_percent(summary["p_distinct"]),

@@ -303,6 +303,35 @@ def fmt(value: Any) -> str:
         return str(escape(value))
 
 
+def fmt_distinct(summary: dict) -> str | list[str]:
+    """The distinct count of a variable, marked when it is an estimate (value
+    counts skipped, see ``vars.value_counts_max_distinct_ratio``).
+
+    In a comparison report the values are lists, one per report.
+    """
+    values = summary["n_distinct"]
+    estimated = summary.get("n_distinct_estimated")
+    if not isinstance(values, list):
+        return f"≈ {fmt(values)}" if estimated else fmt(values)
+    if not isinstance(estimated, list):
+        estimated = [estimated] * len(values)
+    return [
+        f"≈ {fmt(v)}" if e else fmt(v) for v, e in zip(values, estimated, strict=False)
+    ]
+
+
+def fmt_counted(formatter: Callable[[Any], str], value: Any) -> str | list[str]:
+    """``formatter(value)``, or "Not counted" for a count that was skipped
+    (None), also element by element in a comparison report."""
+    if isinstance(value, list):
+        return [fmt_counted(formatter, v) for v in value]  # type: ignore[misc]
+    return NOT_COUNTED if value is None else formatter(value)
+
+
+# Shown for counts of a variable whose value counts were skipped
+NOT_COUNTED = "Not counted"
+
+
 @list_args
 def fmt_monotonic(value: int) -> str:
     if value == 2:
