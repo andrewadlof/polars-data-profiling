@@ -104,6 +104,33 @@ State that grows with the rows remains in two places: the exact value counts of 
 distinct value) and the exact quantiles of numeric columns (each holds every value). Fewer columns per pass hold fewer of
 them at once.
 
+### Near-unique columns
+
+The value counts of a column are a group-by of its values: they give its distinct and unique counts, top values,
+frequency table, smallest and largest values, entropy (imbalance) and chi-square statistic. For a near-unique column the
+group-by holds about one entry per row. An exact distinct count would hold as much, so the only lighter alternative is an
+estimate.
+
+`vars.distinct_count` chooses between the two. `"exact"`, the default, counts the values of every column.
+`"approximate"` skips the group-by of near-unique columns: those whose estimated distinct count (`approx_n_unique`) exceeds
+`vars.value_counts_max_distinct_ratio` of their values (0.5 by default) and inference's exact count bound (110 by default),
+so small columns and those near a type threshold are always counted. A skipped column, flagged by `value_counts_skipped`
+in its description:
+
+- has its distinct values counted through their hashes. Up to 65,536 distinct values every hash is counted, which is
+  exact. Above that, the values whose hash falls in a slice of the hash range expected to hold 65,536 of them are
+  counted, and the count is scaled up to the whole range: about 0.5% off on any engine, shown as "≈ 3,795,387" and
+  flagged by `n_distinct_estimated`. Either way only about 65,536 hashes are held in memory.
+- has no frequency table, top value, extreme values, imbalance or chi-square, and no word counts: the words of a
+  near-unique text column are mostly as distinct as its values, so their counts would hold as much memory. The report
+  shows "Words: Not counted", and the description `word_counts_skipped`.
+- knows its unique count (values that occur once) only when its exact distinct count equals its number of values; it
+  reads "Not counted" otherwise. The UNIQUE alert is raised on exact counts only.
+- gets strict monotonicity from `diff()` when its distinct count is an estimate.
+
+The count shown is not `approx_n_unique` itself, which is about 6.5% off on average, and up to 19% in our tests, on the
+streaming engine of polars 2.2 ([#17](https://github.com/andrewadlof/polars-data-profiling/issues/17)).
+
 The missing-values matrix counts the non-null values of each column in at most 200 bands of rows, through a group-by over
 `with_row_index`, so it holds one count per band and column.
 

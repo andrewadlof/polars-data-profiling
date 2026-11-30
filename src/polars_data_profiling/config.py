@@ -145,6 +145,15 @@ class Univariate(BaseModel):
     file: FileVars = FileVars()
     url: UrlVars = UrlVars()
     timeseries: TimeseriesVars = TimeseriesVars()
+    # "exact": count the values of every column (value counts, which hold every
+    # distinct value in memory). "approximate": near-unique columns, whose
+    # estimated distinct count exceeds value_counts_max_distinct_ratio of their
+    # values (and inference's exact count bound), skip their value counts: no
+    # frequency table, top value or extreme values. Their distinct count is
+    # exact up to 65,536 distinct values, and an estimate (about 0.5% off,
+    # shown with "≈") above that.
+    distinct_count: Literal["exact", "approximate"] = "exact"
+    value_counts_max_distinct_ratio: float = Field(default=0.5, ge=0, le=1)
 
 
 class MissingPlot(BaseModel):
