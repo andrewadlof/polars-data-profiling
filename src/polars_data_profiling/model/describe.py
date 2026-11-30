@@ -32,6 +32,7 @@ from polars_data_profiling.model.timeseries_index import get_time_index_descript
 from polars_data_profiling.model.typeset_base import BaseTypeSet
 from polars_data_profiling.utils.collect import use_engine
 from polars_data_profiling.utils.dataframe import to_lazyframe
+from polars_data_profiling.utils.memory import resolve_engine
 from polars_data_profiling.utils.progress_bar import progress
 from polars_data_profiling.version import __version__
 
@@ -63,18 +64,21 @@ def describe(
     """
     if not isinstance(config, Settings):
         raise TypeError(f"`config` must be of type `Settings`, got {type(config)}")
+    lf = to_lazyframe(df)
+    # Every "auto" engine setting replaced by its choice, which the report records
+    config = resolve_engine(config, df if isinstance(df, pl.DataFrame) else lf)
     with use_engine(config.engine.collect_engine):
-        return _describe(config, df, summarizer, typeset, sample)
+        return _describe(config, lf, summarizer, typeset, sample)
 
 
 def _describe(
     config: Settings,
-    df: pl.LazyFrame | pl.DataFrame,
+    df: pl.LazyFrame,
     summarizer: BaseSummarizer,
     typeset: BaseTypeSet,
     sample: dict | None,
 ) -> BaseDescription:
-    lf = preprocess(config, to_lazyframe(df))
+    lf = preprocess(config, df)
     if config.engine.share_scans:
         # Queries collected together read the source once
         lf = lf.cache()
