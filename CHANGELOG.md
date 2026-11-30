@@ -7,10 +7,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-30
+
+Lower peak memory on large, wide LazyFrames. On a 75-column, 3-million-row Parquet file profiled with the streaming
+engine, type inference adds about 2 GB to the peak instead of 5.8 GB, and duplicate detection 0.1 GB instead of 2.8 GB.
+Reports and inferred types are unchanged.
+
 ### Added
 
 - `engine.max_columns_per_pass` setting (default 16): type inference and the variable summaries aggregate at most that
-  many columns in one pass, which lowers peak memory on wide tables. `None` restores a single pass over all columns.
+  many columns in one pass, which lowers peak memory on wide tables (closes #5). Each group reads the source once, so
+  frames wider than 16 columns are read a few more times. `None` restores a single pass over all columns.
 - `duplicates.count` setting (default `True`): count duplicated rows even when `duplicates.head` is 0 and no rows are
   shown. Sensitive mode now shows the duplicate count, percentage and alert, but still no rows (closes #9).
 
@@ -22,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   inference threshold, so inferred types are unchanged and wide, high-cardinality tables need much less memory.
 - Columns declared in `type_schema` are no longer probed for inference (only their count and memory size).
 - The smallest and largest values of each column come from `bottom_k`/`top_k` instead of a full sort.
+- Releases are also published as GitHub releases, with this changelog's section as the notes.
 
 ### Fixed
 
@@ -79,5 +87,6 @@ First release of the fork of [fg-data-profiling](https://github.com/Data-Centric
 - Usage analytics: no request is sent to packages.ydata.ai.
 - The `ydata_profiling` compatibility package.
 
+[0.2.0]: https://github.com/andrewadlof/polars-data-profiling/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/andrewadlof/polars-data-profiling/releases/tag/v0.1.0
-[unreleased]: https://github.com/andrewadlof/polars-data-profiling/compare/v0.1.0...HEAD
+[unreleased]: https://github.com/andrewadlof/polars-data-profiling/compare/v0.2.0...HEAD
