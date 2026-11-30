@@ -25,6 +25,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The missing-values matrix counts non-null values per band of rows over `with_row_index`, in groups of
   `max_columns_per_pass` columns, instead of averaging a Float64 copy of every column. The matrix is unchanged.
 - The large-data docs describe `POLARS_MAX_CONCURRENT_SCANS` and `POLARS_MAX_THREADS` for globs of many files.
+- Type inference counts distinct values exactly for columns estimated at up to twice the largest inference threshold
+  plus 10 (110 by default, was 65). `approx_n_unique` is about ten times less accurate on the streaming engine (about
+  6.5% RMS, up to 19%), so the old margin could in principle misclassify a column (#17).
 
 ### Fixed
 
