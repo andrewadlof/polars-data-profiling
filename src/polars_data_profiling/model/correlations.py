@@ -196,18 +196,51 @@ def cramers_compute(
     return _matrix_frame(columns, matrix)
 
 
-def _discretized(df: pl.LazyFrame, column: str, n_bins: int) -> pl.Expr:
-    """Equal-width bins over [min, max], labelled 0..n_bins-1 (as pd.cut)."""
+def _discretized(
+    column: str, low: float | None, high: float | None, n_bins: int
+) -> pl.Expr:
+    """Equal-width bins over [low, high], labelled 0..n_bins-1 (as pd.cut).
+
+    The bounds are values, not ``min()``/``max()`` expressions: crosstab queries
+    over a frame that broadcasts aggregations fail in Polars' in-memory
+    ``collect_all`` on CSV and NDJSON scans (#14), and every query would
+    compute them again. Missing or NaN bounds, or a single value, put every
+    row in bin 0.
+    """
+    width = None if low is None or high is None else (high - low) / n_bins
+    if width is None or not width > 0:
+        return pl.lit(0, dtype=pl.Int64).alias(column)
     x = pl.col(column).cast(pl.Float64)
-    low, high = x.min(), x.max()
-    width = (high - low) / n_bins
-    return (
-        pl.when(width > 0)
-        .then(((x - low) / width).floor().clip(0, n_bins - 1))
-        .otherwise(0)
-        .cast(pl.Int64)
-        .alias(column)
-    )
+    return ((x - low) / width).floor().clip(0, n_bins - 1).cast(pl.Int64).alias(column)
+
+
+def _bin_bounds(
+    df: pl.LazyFrame, columns: Sequence[str], summary: dict
+) -> dict[str, tuple[float | None, float | None]]:
+    """The smallest and largest value of each numeric column.
+
+    They come from the column descriptions; a query computes those that a
+    description lacks (a custom summarizer, for example).
+    """
+    bounds = {}
+    missing = []
+    for name in columns:
+        low, high = summary[name].get("min"), summary[name].get("max")
+        if low is None or high is None:
+            missing.append(name)
+        else:
+            bounds[name] = (float(low), float(high))
+    if missing:
+        x = [pl.col(c).cast(pl.Float64) for c in missing]
+        row = collect(
+            df.select(
+                *[e.min().alias(f"__min_{i}") for i, e in enumerate(x)],
+                *[e.max().alias(f"__max_{i}") for i, e in enumerate(x)],
+            )
+        ).row(0)
+        for i, name in enumerate(missing):
+            bounds[name] = (row[i], row[len(missing) + i])
+    return bounds
 
 
 def auto_compute(
@@ -243,8 +276,9 @@ def auto_compute(
         if a in categorical or b in categorical
     ]
     if mixed_pairs:
+        bounds = _bin_bounds(df, numeric, summary)
         binned = df.select(
-            [_discretized(df, c, n_bins) for c in numeric]
+            [_discretized(c, *bounds[c], n_bins) for c in numeric]
             + [pl.col(c) for c in categorical]
         )
         for (a, b), table in zip(mixed_pairs, _crosstabs(binned, mixed_pairs)):
