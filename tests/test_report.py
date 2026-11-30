@@ -196,3 +196,46 @@ def test_cli(tmp_path):
 
 def test_version():
     assert polars_data_profiling.__version__
+
+
+def duplicated_frame() -> pl.DataFrame:
+    # Rows 0 and 3, and rows 1 and 4, are the same
+    return pl.DataFrame(
+        {
+            "id": ["SECRET-1", "SECRET-2", "c", "SECRET-1", "SECRET-2"],
+            "n": [1, 2, 3, 1, 2],
+        }
+    )
+
+
+def test_sensitive_mode_counts_duplicates_without_rows():
+    profile = report(duplicated_frame(), sensitive=True)
+    table = profile.get_description().table
+    assert table["n_duplicates"] == 2
+    assert table["p_duplicates"] == pytest.approx(2 / 5)
+    assert profile.get_duplicates() is None
+    alerts = [str(alert) for alert in profile.get_description().alerts]
+    assert any("duplicate rows" in alert for alert in alerts)
+    html = profile.to_html()
+    assert "Duplicate rows" in html
+    assert "SECRET-1" not in html
+
+
+@pytest.mark.parametrize("settings", [{"minimal": True}, {"duplicates": None}])
+def test_duplicates_fully_off(settings):
+    profile = report(duplicated_frame(), **settings)
+    assert "n_duplicates" not in profile.get_description().table
+    assert profile.get_duplicates() is None
+
+
+def test_default_shows_counts_and_rows():
+    profile = report(duplicated_frame())
+    assert profile.get_description().table["n_duplicates"] == 2
+    assert profile.get_duplicates().height == 2
+
+
+def test_compare_sensitive_with_default_report():
+    df = duplicated_frame()
+    merged = compare([report(df, title="Default"), report(df, sensitive=True)])
+    assert merged.get_description().table["n_duplicates"] == [2, 2]
+    assert merged.to_html()

@@ -75,7 +75,7 @@ ProfileReport(
 ProfileReport(df, explorative=True)  # adds URL, path, file and image analysis
 ProfileReport(
     df, sensitive=True
-)  # hides values of categorical and text columns, no samples
+)  # hides values of categorical and text columns, no samples or duplicate rows (only their count)
 ```
 
 ## Time series

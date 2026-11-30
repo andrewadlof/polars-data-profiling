@@ -170,6 +170,7 @@ memory_deep: false
 duplicates:
   head: 10
   key: "# duplicates"
+  count: true
 
 # Configuration related to the samples area
 samples:
