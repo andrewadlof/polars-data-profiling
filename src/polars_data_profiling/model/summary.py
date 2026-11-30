@@ -39,9 +39,11 @@ class TypedFrame:
 def infer_types(
     config: Settings, df: pl.LazyFrame, typeset: BaseTypeSet
 ) -> tuple[TypedFrame, dict[str, InferenceColumn]]:
-    """Infer the type of each column (one lazy pass) and build the typed frame."""
+    """Infer the type of each column (one or two lazy passes) and build the
+    typed frame. Columns declared in ``type_schema`` are not probed for
+    inference."""
     schema = df.collect_schema()
-    n_rows, columns = probe_frame(config, df, schema)
+    n_rows, columns = probe_frame(config, df, schema, declared=set(typeset.type_schema))
 
     types: dict[str, str] = {}
     exprs: list[pl.Expr] = []
@@ -133,7 +135,12 @@ def get_series_descriptions(
     def done(_: Any) -> None:
         pbar.update()
 
-    results = run_plans(typed.frame, plans, on_done=done)
+    results = run_plans(
+        typed.frame,
+        plans,
+        on_done=done,
+        max_plans_per_pass=config.engine.max_columns_per_pass,
+    )
     descriptions = {}
     for name in typed.types:
         summary = results.get(name) or summaries[name]

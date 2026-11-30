@@ -119,9 +119,15 @@ def test_probe_is_a_single_pass(counting_scan):
         {f"c{i}": [str(j) for j in range(N)] for i in range(10)}
         | {f"n{i}": list(range(N)) for i in range(10)}
     )
+    config = Settings()
+    config.engine.max_columns_per_pass = None
+    lf, reads = counting_scan(data)
+    probe_frame(config, lf)
+    assert len(reads) == 1
+    # By default, at most 16 columns per pass
     lf, reads = counting_scan(data)
     probe_frame(Settings(), lf)
-    assert len(reads) == 1
+    assert len(reads) == 2
 
 
 def test_date_columns_get_a_second_probe_pass(counting_scan):
@@ -132,3 +138,57 @@ def test_date_columns_get_a_second_probe_pass(counting_scan):
     _, columns = probe_frame(Settings(), lf)
     assert len(reads) == 2
     assert columns["d"].source_facts["dt_ok"] is True
+
+
+@pytest.mark.parametrize(
+    ("n_distinct", "expected"), [(50, "Categorical"), (51, "Text")]
+)
+def test_cardinality_threshold_is_exact(n_distinct, expected):
+    # Estimated distinct counts near the threshold are counted exactly
+    values = [f"value {i % n_distinct}" for i in range(20 * n_distinct)]
+    assert infer(pl.Series("c", values))[0] == expected
+
+
+def test_high_cardinality_columns_keep_estimates(counting_scan):
+    data = pl.DataFrame({"s": [f"id {i}" for i in range(5000)], "n": list(range(5000))})
+    lf, reads = counting_scan(data)
+    _, columns = probe_frame(Settings(), lf)
+    assert len(reads) == 1
+    assert columns["s"].facts["n_unique"] == pytest.approx(5000, rel=0.05)
+
+
+def test_declared_columns_are_not_probed(counting_scan):
+    data = pl.DataFrame(
+        {"a": [str(i % 3) for i in range(N)], "b": [f"{i}.5" for i in range(N)]}
+    )
+    lf, reads = counting_scan(data)
+    _, columns = probe_frame(Settings(), lf, declared={"a", "b"})
+    assert len(reads) == 1
+    assert set(columns["a"].source_facts) == {"count", "memory_size", "n"}
+    assert columns["b"].source_facts["count"] == N
+
+
+def test_declared_column_without_values_is_inferred():
+    config = Settings()
+    typeset = ProfilingTypeSet(config, {"a": "Numeric"})
+    df = pl.LazyFrame(
+        {"a": pl.Series([None] * N, dtype=pl.String), "b": list(range(N))}
+    )
+    typed, columns = infer_types(config, df, typeset)
+    assert columns["a"].source_facts["count"] == 0
+    assert "num_ok" in columns["a"].source_facts
+    assert typed.types["b"] == "Numeric"
+
+
+def test_max_columns_per_pass_splits_the_probe(counting_scan):
+    data = pl.DataFrame({f"n{i}": list(range(N)) for i in range(6)})
+    lf, reads = counting_scan(data)
+    config = Settings()
+    config.engine.max_columns_per_pass = 2
+    _, split = probe_frame(config, lf)
+    # 6 columns and the row count, two columns per pass
+    assert len(reads) == 4
+    _, together = probe_frame(Settings(), data.lazy())
+    assert {k: c.facts for k, c in split.items()} == {
+        k: c.facts for k, c in together.items()
+    }

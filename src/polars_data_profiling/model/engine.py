@@ -26,7 +26,7 @@ materialises what it needs with :meth:`ColumnRef.series`.
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable, Generator, Hashable, Iterable, Mapping
+from collections.abc import Callable, Generator, Hashable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -97,6 +97,7 @@ def run_plans(
     frame: pl.LazyFrame,
     plans: Mapping[Hashable, Plan | Any],
     on_done: Callable[[Hashable], None] | None = None,
+    max_plans_per_pass: int | None = None,
 ) -> dict[Hashable, Any]:
     """Drive several plans to completion, batching their requests.
 
@@ -105,6 +106,9 @@ def run_plans(
         plans: plans keyed by an identifier. A value that is not a generator is
             taken as an already-computed result.
         on_done: called with the key of each plan as it finishes.
+        max_plans_per_pass: evaluate the requests of at most this many plans
+            together, one group after the other (``None``: all of them). Fewer
+            plans per pass lower peak memory at the cost of more passes.
 
     Returns:
         The return value of every plan, by key.
@@ -137,13 +141,19 @@ def run_plans(
     while waiting:
         batch = dict(waiting)
         waiting.clear()
-        responses = _evaluate(
-            frame, {key: request for key, (_, request) in batch.items()}
-        )
-        for key, (plan, _) in batch.items():
-            advance(key, plan, responses[key])
+        for group in chunks(list(batch), max_plans_per_pass):
+            responses = _evaluate(frame, {key: batch[key][1] for key in group})
+            for key in group:
+                advance(key, batch[key][0], responses[key])
 
     return results
+
+
+def chunks(keys: list[Any], size: int | None) -> Iterator[list[Any]]:
+    """Split ``keys`` into groups of at most ``size`` (``None`` or 0: one group)."""
+    step = size if size else max(len(keys), 1)
+    for start in range(0, len(keys), step):
+        yield keys[start : start + step]
 
 
 def _evaluate(

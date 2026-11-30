@@ -15,6 +15,18 @@ many distinct values does it have?". `probe_frame` builds the expressions that a
 for every column, and evaluates them in a single `select`. The answers (`count`, `n_unique`, `num_ok`, `is_bool`, ...) are
 attached to each column.
 
+Distinct counts in that pass are estimates (`approx_n_unique`, a fixed-size sketch), because an exact count holds every
+distinct value of its column in memory. Inference only compares them with small thresholds
+(`vars.num.low_categorical_threshold`, `vars.cat.cardinality_threshold`), so a second pass counts exactly the columns whose
+estimate is near or below a threshold, and computes the date facts of the string columns whose first values parse as dates.
+Frames whose columns all have many distinct values need no second pass. Columns declared in `type_schema` are not inferred:
+the probe only counts their values and measures their size.
+
+`engine.max_columns_per_pass` splits the probe, and the summary rounds, into groups of columns evaluated one after the
+other. On wide tables this lowers peak memory several times over (a 75-column, 3-million-row Parquet file: the probe's added
+peak falls from 5.8 GB to 2.1 GB with the default groups of 16, and to 1.4 GB with groups of 8), at the cost of one read
+of the source per group. `None` evaluates all columns together.
+
 The typeset then walks its relations (a tree of identity relations with inference relations between types, after
 [visions](https://github.com/dylan-profiler/visions)) using those facts only. A relation that converts a column returns a new
 *expression*, for example the parse of a string column as numbers, rather than converted data.

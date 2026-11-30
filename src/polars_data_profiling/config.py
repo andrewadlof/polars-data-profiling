@@ -372,6 +372,11 @@ class Engine(BaseModel):
     share_scans: bool = True
     # Polars engine used to collect: "auto", "in-memory", "streaming" or "gpu"
     collect_engine: str = "auto"
+    # Most columns whose aggregations are evaluated in one pass (type inference
+    # and variable summaries). None: all of them. On very wide tables a bound
+    # lowers peak memory; a projected source (Parquet) makes the extra passes
+    # cheap.
+    max_columns_per_pass: int | None = 16
 
 
 class Report(BaseModel):

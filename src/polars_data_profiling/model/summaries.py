@@ -111,10 +111,11 @@ def describe_counts(config: Settings, column: ColumnRef, summary: dict) -> Step:
             ((count - mean) ** 2 / mean).sum().alias("chi_statistic"),
         )
         if orderable:
+            # Bounded selections: a sort followed by tail() would sort every
+            # distinct value
             n_extreme = config.n_extreme_obs
-            ordered = counts.sort(col)
-            request.frames["first"] = ordered.head(n_extreme)
-            request.frames["last"] = ordered.tail(n_extreme)
+            request.frames["first"] = counts.bottom_k(n_extreme, by=col).sort(col)
+            request.frames["last"] = counts.top_k(n_extreme, by=col).sort(col)
 
     response = yield request
     summary["n_missing"] = int(response.values["n_missing"])
