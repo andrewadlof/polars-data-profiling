@@ -89,6 +89,10 @@ ProfileReport(
 )  # hides values of categorical and text columns, no samples or duplicate rows (only their count)
 ```
 
+In sensitive mode the small frequency chart beside each categorical column labels its bars "Top 1", "Top 2", ... instead
+of the values. "Other values (N)" and the missing-values bar keep their labels, and each bar's tooltip gives its share of
+rows.
+
 ## Time series
 
 ```python

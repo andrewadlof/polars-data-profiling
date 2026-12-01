@@ -52,6 +52,7 @@ and the minimal preset in
 | `plot.histogram.bins`                      | `50`     | Histogram bins (`0`: numpy's "auto" rule, capped by `max_bins`)      |
 | `html.style.theme`                         | light    | `light`, `dark` or `auto`                                            |
 | `html.minify_html`                         | `True`   | Minify the HTML                                                      |
+| `html.full_width`                          | `True`   | The page fills the window. `False` keeps the fixed 1400px column of 0.3.0 and earlier |
 
 ## Query execution
 
