@@ -11,11 +11,15 @@ from polars_data_profiling.model.alerts import Alert
 from polars_data_profiling.model.description import BaseAnalysis, TimeIndexAnalysis
 from polars_data_profiling.model.summary_algorithms import ValueCounts
 from polars_data_profiling.profile_report import ProfileReport
+from polars_data_profiling.visualisation.chart_data import ChartData
+
+_LEAVES = (ValueCounts, ChartData)
 
 
 def _should_wrap(v1: Any, v2: Any) -> bool:
-    # Value counts are leaves: they are paired, not merged key by key
-    if isinstance(v1, ValueCounts) or isinstance(v2, ValueCounts):
+    # Value counts and chart data are leaves: they are paired, not merged key
+    # by key
+    if isinstance(v1, _LEAVES) or isinstance(v2, _LEAVES):
         return True
     if isinstance(v1, (list, dict)):
         return False
@@ -71,8 +75,8 @@ def _update_merge_mixed(d1: Any, d2: Any) -> dict | list | tuple:
     if (
         isinstance(d1, dict)
         and isinstance(d2, dict)
-        and not isinstance(d1, ValueCounts)
-        and not isinstance(d2, ValueCounts)
+        and not isinstance(d1, _LEAVES)
+        and not isinstance(d2, _LEAVES)
     ):
         return _update_merge_dict(d1, d2)
     else:

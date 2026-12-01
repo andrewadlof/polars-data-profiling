@@ -29,6 +29,14 @@ from polars_data_profiling.report.structure.overview import (
 )
 from polars_data_profiling.utils.common import stable_id
 from polars_data_profiling.utils.dataframe import slugify
+from polars_data_profiling.visualisation.chart_data import render_chart_data
+
+
+def _draw(config: Settings, chart: Any) -> str:
+    """Inline SVG of stored chart data ("" stays "")."""
+    if isinstance(chart, dict):
+        return render_chart_data(config, chart)
+    return chart
 
 
 def get_missing_items(config: Settings, summary: BaseDescription) -> list:
@@ -43,7 +51,7 @@ def get_missing_items(config: Settings, summary: BaseDescription) -> list:
     """
     items = [
         ImageWidget(
-            item["matrix"],
+            _draw(config, item["data"]),
             image_format=config.plot.image_format,
             alt=item["name"],
             name=item["name"],
@@ -54,7 +62,7 @@ def get_missing_items(config: Settings, summary: BaseDescription) -> list:
         else Container(
             [
                 ImageWidget(
-                    item["matrix"][i],
+                    _draw(config, item["data"][i]),
                     image_format=config.plot.image_format,
                     alt=item["name"][i],
                     name=config.html.style._labels[i],
@@ -374,7 +382,7 @@ def get_interactions(config: Settings, interactions: dict) -> list:
 
     Args:
         config: report Settings object
-        interactions: a nested dict containing the scatter plots
+        interactions: a nested dict containing the scatter plot data
 
     Returns:
         A list of components for the interaction section of the report
@@ -387,7 +395,7 @@ def get_interactions(config: Settings, interactions: dict) -> list:
             if not isinstance(splot, list):
                 items.append(
                     ImageWidget(
-                        splot,
+                        _draw(config, splot),
                         image_format=config.plot.image_format,
                         alt=f"{x_col} x {y_col}",
                         anchor_id=f"interactions_{x_idx}_{y_idx}",
@@ -399,7 +407,7 @@ def get_interactions(config: Settings, interactions: dict) -> list:
                     Container(
                         [
                             ImageWidget(
-                                zplot,
+                                _draw(config, zplot),
                                 image_format=config.plot.image_format,
                                 alt=f"{x_col} x {y_col}",
                                 anchor_id=f"interactions_{x_idx}_{y_idx}",

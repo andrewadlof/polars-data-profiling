@@ -935,7 +935,8 @@ def render_missing_matrix(spec: MissingMatrixSpec) -> str:
 # ----------------------------------------------------------------------------
 
 
-def _extent(v: np.ndarray) -> tuple[float, float]:
+def scatter_extent(v: np.ndarray) -> tuple[float, float]:
+    """The axis range of a scatter plot: the finite values, padded by 4%."""
     v = v[np.isfinite(v)]
     if v.size == 0:
         return 0.0, 1.0
@@ -944,19 +945,80 @@ def _extent(v: np.ndarray) -> tuple[float, float]:
     return lo - pad, hi + pad
 
 
+_extent = scatter_extent
+
+
+def _scatter_layout(
+    width: float, height: float, ylo: float, yhi: float
+) -> tuple[float, float, float, float, list[float], float]:
+    """Left and top margins, plot width and height, y ticks and tick step."""
+    yt = nice_ticks(ylo, yhi, 5)
+    ystep = yt[1] - yt[0] if len(yt) > 1 else 0
+    left = 22 + y_label_width([fmt_num(t, ystep) for t in yt])
+    top, bottom = 10, 40
+    return left, top, width - left - 12, height - top - bottom, yt, ystep
+
+
+def scatter_aspect(size: tuple[int, int], y_range: tuple[float, float]) -> float:
+    """Height over width of the plot area of a scatter plot of ``size``."""
+    _, _, plot_w, plot_h, _, _ = _scatter_layout(*size, *y_range)
+    return plot_h / plot_w
+
+
+def hexbin_cells(
+    x: np.ndarray,
+    y: np.ndarray,
+    x_range: tuple[float, float],
+    y_range: tuple[float, float],
+    gridsize: int,
+    aspect: float,
+) -> list[list[int]]:
+    """Count the points in the hexagons of a hexbin plot.
+
+    The hexagons are pointy-topped, ``gridsize`` of them across the plot,
+    which is ``aspect`` times as high as it is wide. Returns one ``[column,
+    row, count]`` triple (axial coordinates from the top left corner) per
+    hexagon holding points.
+    """
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    ok = np.isfinite(x) & np.isfinite(y)
+    x, y = x[ok], y[ok]
+    if x.size == 0:
+        return []
+    sx = Linear(*x_range, 0.0, 1.0)
+    sy = Linear(*y_range, 1.0, 0.0)
+    # Positions in hexagon radii from the top left corner
+    unit = gridsize * math.sqrt(3)
+    px, py = sx.many(x) * unit, sy.many(y) * unit * aspect
+    q = math.sqrt(3) / 3 * px - py / 3
+    rr = 2 / 3 * py
+    # cube rounding
+    cx_, cz_ = q, rr
+    cy_ = -cx_ - cz_
+    rx, ry, rz = np.round(cx_), np.round(cy_), np.round(cz_)
+    dx, dy, dz = np.abs(rx - cx_), np.abs(ry - cy_), np.abs(rz - cz_)
+    fix_x = (dx > dy) & (dx > dz)
+    fix_y = ~fix_x & (dy > dz)
+    rx = np.where(fix_x, -ry - rz, rx)
+    ry = np.where(fix_y, -rx - rz, ry)
+    rz = np.where(~fix_x & ~fix_y, -rx - ry, rz)
+    keys, counts = np.unique(np.stack([rx, rz], axis=1), axis=0, return_counts=True)
+    return [[int(k[0]), int(k[1]), int(n)] for k, n in zip(keys, counts)]
+
+
 def render_scatter(spec: ScatterSpec) -> str:
     W, H = spec.width, spec.height
     x = np.asarray(spec.x, dtype=float)
     y = np.asarray(spec.y, dtype=float)
     ok = np.isfinite(x) & np.isfinite(y)
     x, y = x[ok], y[ok]
-    xlo, xhi = _extent(x)
-    ylo, yhi = _extent(y)
-    yt = nice_ticks(ylo, yhi, 5)
-    ystep = yt[1] - yt[0] if len(yt) > 1 else 0
-    left = 22 + y_label_width([fmt_num(t, ystep) for t in yt])
-    top, bottom = 10, 40
-    plot_w, plot_h = W - left - 12, H - top - bottom
+    if spec.x_range is not None and spec.y_range is not None:
+        (xlo, xhi), (ylo, yhi) = spec.x_range, spec.y_range
+    else:
+        xlo, xhi = scatter_extent(x)
+        ylo, yhi = scatter_extent(y)
+    left, top, plot_w, plot_h, yt, ystep = _scatter_layout(W, H, ylo, yhi)
     sx = Linear(xlo, xhi, left, left + plot_w)
     sy = Linear(ylo, yhi, top + plot_h, top)
     c = Canvas(W, H, "hexbin" if spec.hexbin else "scatter", spec.title)
@@ -968,37 +1030,31 @@ def render_scatter(spec: ScatterSpec) -> str:
     c.text(left + plot_w / 2, H - 6, spec.x_label, "middle")
     c.text(12, top + plot_h / 2, spec.y_label, "middle", rotate=-90)
 
-    if spec.hexbin and x.size:
-        px, py = sx.many(x), sy.many(y)
+    aspect = spec.aspect or plot_h / plot_w
+    cells = spec.cells
+    if spec.hexbin and cells is None and x.size:
+        cells = hexbin_cells(x, y, (xlo, xhi), (ylo, yhi), spec.gridsize, aspect)
+    if spec.hexbin and cells:
         r = plot_w / (spec.gridsize * math.sqrt(3))
-        q = (math.sqrt(3) / 3 * (px - left) - (py - top) / 3) / r
-        rr = (2 / 3 * (py - top)) / r
-        # cube rounding
-        cx_, cz_ = q, rr
-        cy_ = -cx_ - cz_
-        rx, ry, rz = np.round(cx_), np.round(cy_), np.round(cz_)
-        dx, dy, dz = np.abs(rx - cx_), np.abs(ry - cy_), np.abs(rz - cz_)
-        fix_x = (dx > dy) & (dx > dz)
-        fix_y = ~fix_x & (dy > dz)
-        rx = np.where(fix_x, -ry - rz, rx)
-        ry = np.where(fix_y, -rx - rz, ry)
-        rz = np.where(~fix_x & ~fix_y, -rx - ry, rz)
-        keys, counts = np.unique(np.stack([rx, rz], axis=1), axis=0, return_counts=True)
+        # Vertical stretch when the cells were counted at another aspect ratio
+        k = plot_h / (aspect * plot_w)
+        keys = [(cell[0], cell[1]) for cell in cells]
+        counts = np.array([cell[2] for cell in cells])
         stops = pal.sequential_stops(spec.color)
         cmax = counts.max()
         corners = [
             (
-                r * math.cos(math.radians(60 * k - 30)),
-                r * math.sin(math.radians(60 * k - 30)),
+                r * math.cos(math.radians(60 * i - 30)),
+                r * k * math.sin(math.radians(60 * i - 30)),
             )
-            for k in range(6)
+            for i in range(6)
         ]
         hexd = (
             "".join(
-                ("m" if k == 0 else "l")
-                + f"{_f(corners[k][0] - (corners[k - 1][0] if k else 0))} "
-                f"{_f(corners[k][1] - (corners[k - 1][1] if k else 0))}"
-                for k in range(6)
+                ("m" if i == 0 else "l")
+                + f"{_f(corners[i][0] - (corners[i - 1][0] if i else 0))} "
+                f"{_f(corners[i][1] - (corners[i - 1][1] if i else 0))}"
+                for i in range(6)
             )
             + "z"
         )
@@ -1011,10 +1067,10 @@ def render_scatter(spec: ScatterSpec) -> str:
         half_w = r * math.sqrt(3) / 2
         for (qq, zz), n in zip(keys, counts):
             hx = left + r * math.sqrt(3) * (qq + zz / 2)
-            hy = top + r * 1.5 * zz
+            hy = top + r * 1.5 * zz * k
             fill = pal.ramp(stops, 0.15 + 0.85 * (n / cmax) ** 0.5)
             x_a, x_b = sx.invert(hx - half_w), sx.invert(hx + half_w)
-            y_a, y_b = sorted((sy.invert(hy + r), sy.invert(hy - r)))
+            y_a, y_b = sorted((sy.invert(hy + r * k), sy.invert(hy - r * k)))
             c.path(
                 f"M{_f(hx)} {_f(hy)}{hexd}",
                 f'class="dp-mark" fill="{fill}"',
