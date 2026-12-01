@@ -202,5 +202,5 @@ def test_render_cli(mixed_df, tmp_path):
     out = tmp_path / "out.html"
     cli_main(["render", "--silent", "--title", "From CLI", str(path), "-o", str(out)])
     assert "From CLI" in out.read_text(encoding="utf-8")
-    cli_main(["render", "--silent", str(path)])
+    cli_main(["render", "--silent", "--no-full_width", str(path)])
     assert path.with_suffix(".html").exists()

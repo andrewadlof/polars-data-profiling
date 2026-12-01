@@ -121,8 +121,9 @@ def parse_render_args(args: list[Any]) -> argparse.Namespace:
     )
     parser.add_argument(
         "--full_width",
-        action="store_true",
-        help="Use the full width of the browser window",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Use the full width of the browser window, or not (default: the JSON's setting)",
     )
     parser.add_argument(
         "input_file", type=str, help="JSON report written by polars_data_profiling"
@@ -145,8 +146,8 @@ def render(args: list[Any]) -> None:
     settings: dict[str, Any] = {}
     if parsed.title is not None:
         settings["title"] = parsed.title
-    if parsed.full_width:
-        settings["html"] = {"full_width": True}
+    if parsed.full_width is not None:
+        settings["html"] = {"full_width": parsed.full_width}
     report = ProfileReport.from_json(input_file, **settings)
     report.to_file(output_file, silent=parsed.silent)
 
