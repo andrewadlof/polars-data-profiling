@@ -4,17 +4,18 @@
             {% if rows | length > 0 %}
                 {% for row in rows %}
                     <tr class="{{ row['extra_class'] }}">
-                        <th width="10%">
-                            {% if not redact %}
-                                {{ row['label'] | fmt }}
-                            {% endif %}
+                        {# Redacted: value rows are labelled by rank; "Other values (N)"
+                           and "(Missing)" hold no data and keep their labels. #}
+                        {% set label = 'Top %d' | format(loop.index) if redact and not row['extra_class'] else row['label'] | fmt %}
+                        <th width="10%"{% if not redact and row['label'] is string %} title="{{ label }}"{% endif %}>
+                            {{ label }}
                         </th>
                         <td width="10%">
                             <div class="bar"
                                  style="width:{{ row['width'] | fmt_percent(edge_cases=False) }}"
+                                 title="{{ row['percentage'] | fmt_percent }} of rows"
                                  data-bs-toggle="tooltip"
-                                 data-bs-placement="center"
-                                 data-bs-html="true"
+                                 data-bs-placement="top"
                                  data-bs-delay="500">
                                 {% if row['width'] > 0.10 %}
                                     {{ row['count'] }}&nbsp;
