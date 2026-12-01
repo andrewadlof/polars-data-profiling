@@ -1,6 +1,8 @@
 {# Cards side by side (missing values): every diagram is visible at once. The
-   count chart is drawn as a ranked list of bars. #}
-<div class="dp-cards dp-cards-{{ anchor_id }}">
+   count chart is drawn as a ranked list of bars. With 25 or more columns the
+   matrix takes a row of its own (dp-cards-wide, see style.css). #}
+{% set wide = counts and counts | length >= 25 %}
+<div class="dp-cards dp-cards-{{ anchor_id }}{% if wide %} dp-cards-wide{% endif %}">
     {% for item in items %}
         {% set key = item.content.get('anchor_id', '') %}
         <section class="dp-card dp-cards-item dp-cards-{{ key }}" id="tab-pane-{{ anchor_id }}-{{ key }}">

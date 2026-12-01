@@ -1092,6 +1092,33 @@ h5.item-header {
     flex: 3 1 280px;
 }
 
+/* Many columns (25 or more): the matrix gets a row of its own, then the count
+   list and the heatmap side by side. Both charts are drawn wider as columns
+   are added; they grow to fill their card up to a cap and, on a narrow
+   window, keep their drawn size and scroll rather than shrink their labels. */
+.dp-cards-wide > .dp-card {
+    flex: 1 1 360px;
+}
+
+.dp-cards-wide > .dp-cards-matrix {
+    order: -1;
+    flex: 1 1 100%;
+}
+
+.dp-cards-wide > .dp-cards-heatmap {
+    flex: 2 1 560px;
+}
+
+.dp-cards-wide .dp-cards-matrix svg.dp-chart {
+    max-width: none !important;
+    min-width: min(100%, 1300px);
+}
+
+.dp-cards-wide .dp-cards-heatmap svg.dp-chart {
+    max-width: none !important;
+    min-width: min(100%, 1000px);
+}
+
 .dp-countlist {
     list-style: none;
     margin: 0;

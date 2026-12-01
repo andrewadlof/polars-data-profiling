@@ -745,8 +745,10 @@ def _interpret(spec: HeatmapSpec, i: int, j: int, v: float) -> list[str]:
 
 def render_heatmap(spec: HeatmapSpec) -> str:
     nr, nc = len(spec.row_labels), len(spec.col_labels)
-    cell = max(5.0, min(spec.cell_max, 460.0 / max(nr, nc, 1)))
-    size = max(6.0, min(SMALL, cell * 0.8))
+    # Cells never shrink below 11px, so labels stay at 8px or more and the
+    # rotated column labels do not overlap; wide tables get a larger grid.
+    cell = max(11.0, min(spec.cell_max, 460.0 / max(nr, nc, 1)))
+    size = max(8.0, min(SMALL, cell * 0.75))
     rl = [truncate(str(x)) for x in spec.row_labels]
     cl = [truncate(str(x)) for x in spec.col_labels]
     left = max((text_width(s, size) for s in rl), default=0) + 10
@@ -847,8 +849,10 @@ def render_heatmap(spec: HeatmapSpec) -> str:
 def render_missing_matrix(spec: MissingMatrixSpec) -> str:
     n = len(spec.columns)
     labels = [truncate(str(x), 20) for x in spec.columns]
-    col_w = max(4.0, min(28.0, 600.0 / max(n, 1)))
-    size = max(7.0, min(SMALL, col_w * 0.75))
+    # Columns never shrink below 14px, so the rotated labels (10px) do not
+    # overlap; with many columns the drawing grows instead.
+    col_w = max(14.0, min(28.0, 600.0 / max(n, 1)))
+    size = max(9.0, min(SMALL, col_w * 0.75))
     show_labels = spec.labels or n <= 50
     label_h = (
         max((text_width(s, size) for s in labels), default=0) * 0.72 + 10
@@ -859,6 +863,15 @@ def render_missing_matrix(spec: MissingMatrixSpec) -> str:
     plot_h = 240.0
     top = label_h
     W = left + n * col_w + 8
+    if show_labels:
+        # Labels rotated by -45 degrees run up and to the right of their column.
+        W = max(
+            W,
+            *(
+                left + (j + 0.5) * col_w + text_width(s, size) * 0.71 + 4
+                for j, s in enumerate(labels)
+            ),
+        )
     c = Canvas(max(W, 120), top + plot_h + 8, "missing-matrix", spec.title)
     sy = Linear(0, max(spec.nrows, 1), top, top + plot_h)
     for j, (col, runs) in enumerate(zip(spec.columns, spec.bands)):
