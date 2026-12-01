@@ -216,4 +216,4 @@ html:
       - "#dc3545"
       - "#198754"
 
-  full_width: false
+  full_width: true

@@ -647,12 +647,26 @@ h5.item-header {
     min-width: 0;
 }
 
-/* Native charts keep their drawn size (text stays legible) and only shrink
-   to fit; image charts fill the column as before. */
+/* Native charts keep their drawn size and only shrink to fit, except the
+   charts drawn at a fixed size: those grow with their card up to about 1.4
+   times that size, so their text stays in proportion. Image charts fill the
+   column as before. */
 .dp-root svg.dp-chart {
     min-width: 0;
     width: auto;
     max-width: 100%;
+}
+
+.dp-root svg.dp-chart-histogram,
+.dp-root svg.dp-chart-line {
+    width: min(100%, 900px);
+}
+
+.dp-root svg.dp-chart-mini-histogram,
+.dp-root svg.dp-chart-mini-line,
+.dp-root svg.dp-chart-scatter,
+.dp-root svg.dp-chart-hexbin {
+    width: min(100%, 780px);
 }
 
 .dp-var-main img.img-responsive {

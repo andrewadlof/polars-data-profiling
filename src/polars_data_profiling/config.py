@@ -314,7 +314,8 @@ class Html(BaseModel):
     # Internal usage
     assets_path: str | None = None
 
-    full_width: bool = False
+    # Fluid page width (True) or a fixed 1400px column (False)
+    full_width: bool = True
 
 
 class Duplicates(BaseModel):
