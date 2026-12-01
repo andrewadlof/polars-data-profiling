@@ -8,6 +8,7 @@ import numpy as np
 
 from polars_data_profiling.config import Settings
 from polars_data_profiling.model.correlations import perform_check_correlation
+from polars_data_profiling.utils.common import stable_id
 from polars_data_profiling.utils.styles import get_alert_styles
 
 
@@ -121,7 +122,7 @@ class Alert:
     @property
     def anchor_id(self) -> str | None:
         if self._anchor_id is None:
-            self._anchor_id = str(hash(self.column_name))
+            self._anchor_id = str(stable_id(self.column_name))
         return self._anchor_id
 
     def fmt(self) -> str:

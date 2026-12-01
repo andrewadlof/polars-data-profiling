@@ -27,6 +27,7 @@ from polars_data_profiling.report.structure.overview import (
     get_dataset_items,
     get_overview_kpis,
 )
+from polars_data_profiling.utils.common import stable_id
 from polars_data_profiling.utils.dataframe import slugify
 
 
@@ -138,7 +139,7 @@ def render_variables_section(
 
         template_variables = {
             "varname": idx,
-            "varid": hash(idx),
+            "varid": stable_id(idx),
             "alerts": alerts,
             "description": descriptions.get(idx, "") if show_description else "",
             "alert_fields": alert_fields,
