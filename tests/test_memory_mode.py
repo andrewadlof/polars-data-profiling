@@ -66,20 +66,16 @@ def test_low_memory_gives_the_same_profile(mixed_df):
 
 @pytest.mark.parametrize("max_columns", [None, 1, 3])
 @pytest.mark.parametrize("n_rows", [0, 7, 1000])
-def test_missing_matrix_counts_per_band(monkeypatch, max_columns, n_rows):
+def test_missing_matrix_counts_per_band(max_columns, n_rows):
     rng = np.random.default_rng(1)
     data = pl.DataFrame(
         {f"c{i}": np.where(rng.random(n_rows) < i / 5, None, 1.0) for i in range(5)}
     )
-    captured = {}
-    monkeypatch.setattr(
-        missing,
-        "plot_missing_matrix",
-        lambda config, notnull, columns, nrows: captured.setdefault("m", notnull),
-    )
     config = Settings()
     config.engine.max_columns_per_pass = max_columns
-    missing.missing_matrix(config, data.lazy(), n_rows, dict.fromkeys(data.columns))
+    chart = missing.missing_matrix(
+        config, data.lazy(), n_rows, dict.fromkeys(data.columns)
+    )
 
     # The previous query: the mean of is_not_null over each band of rows
     n_bands = max(1, min(missing.MAX_MATRIX_BANDS, n_rows))
@@ -94,7 +90,8 @@ def test_missing_matrix_counts_per_band(monkeypatch, max_columns, n_rows):
         .sort("__band")
     )
     expected[shares.get_column("__band").to_numpy()] = shares.drop("__band").to_numpy()
-    np.testing.assert_allclose(captured["m"], expected)
+    assert chart["kind"] == "missing_matrix" and chart["nrows"] == n_rows
+    np.testing.assert_allclose(chart["fractions"], expected, atol=5e-5)
 
 
 @pytest.mark.parametrize(

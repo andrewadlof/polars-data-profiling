@@ -124,6 +124,55 @@ compare([train, test]).to_file("train_vs_test.html")
 train.compare(test).to_file("train_vs_test.html")
 ```
 
+## Re-rendering a report from its JSON
+
+A profile of a large table can take minutes. Its JSON holds everything the HTML needs, so the HTML can be rendered again
+from it, without the data, in seconds: with the installed templates and charts (a newer release's fixes apply) and with
+other presentation settings.
+
+```python
+report.to_file("report.json")
+
+again = ProfileReport.from_json(
+    "report.json", title="Q3 events", html={"full_width": False}
+)
+again.to_file("report.html")
+```
+
+`from_json` takes only settings that change how the report looks: `title`, `html`, `plot`, `report`, `notebook` and
+`progress_bar`. Settings that change what is computed raise a `ValueError` (profile the data again to change them):
+correlations, samples, type inference, `sensitive`, `vars.*`, and the `plot` settings `histogram.bins`,
+`histogram.max_bins`, `histogram.density`, `cat_freq.max_unique` and `scatter_threshold`.
+
+A JSON written in sensitive mode is redacted before it is written: it holds no values of categorical and text columns,
+and neither does the HTML rendered from it. Unlike `dump()`, which pickles the unredacted description, it is safe to
+keep.
+
+The JSON has a `schema_version` (`"1.0"`); a release reads the JSON of its own major version. JSON written before 0.4.0
+has none and cannot be re-rendered. A comparison report cannot be re-rendered either: re-render each report and compare
+their descriptions (`compare([a.get_description(), b.get_description()])`).
+
+From the command line:
+
+```bash
+polars_data_profiling render report.json -o report.html --title "Q3 events"
+```
+
+### The JSON
+
+The JSON has the keys of the description (`analysis`, `table`, `variables`, `scatter`, `correlations`, `missing`,
+`alerts`, `package`, `sample`, `duplicates`), plus:
+
+- `schema_version`: `"<major>.<minor>"`. Minor versions only add entries.
+- `alerts`: one object per alert, such as `{"type": "MISSING", "column": "age", "values": {"n_missing": 12,
+  "p_missing": 0.012}}`.
+- `missing.<bar|matrix|heatmap>.data` and `scatter.<x>.<y>`: chart data, not SVG. Each has a `kind`: `missing_bar`
+  (`columns`, `counts`, `nrows`), `missing_matrix` (`columns`, `nrows`, `fractions`: the share of present values per
+  band of rows and column), `missing_heatmap` (`columns`, `matrix`, `mask`), `scatter` (`x`, `y`: the points) or `hexbin`
+  (`x_range`, `y_range`, `gridsize`, `aspect`, `cells`: `[column, row, count]` per hexagon).
+- `value_types`: the Python type of values JSON writes as strings or plain lists and objects (dates, decimals, the keys
+  of value counts, histograms, frames), by JSON Pointer to the value.
+
 ## Saving and loading a computed report
 
 ```python
@@ -133,11 +182,15 @@ loaded = ProfileReport(None).load("report.pp")
 loaded.to_file("report.html")
 ```
 
+The pickle holds the unredacted description and is tied to the classes of the version that wrote it; the JSON (see
+above) is neither.
+
 ## Command line
 
 ```bash
 polars_data_profiling data.parquet report.html
 polars_data_profiling --minimal --title "Events" events.csv
+polars_data_profiling render report.json -o report.html  # re-render a JSON report
 ```
 
 CSV, TSV, Parquet, Arrow IPC / Feather and NDJSON files are opened lazily, JSON eagerly.

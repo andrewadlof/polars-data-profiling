@@ -13,28 +13,27 @@ import polars as pl
 from polars_data_profiling.config import Settings
 from polars_data_profiling.model.engine import chunks
 from polars_data_profiling.utils.collect import collect
-from polars_data_profiling.visualisation.charts.builders import MAX_MATRIX_BANDS
-from polars_data_profiling.visualisation.missing import (
-    plot_missing_bar,
-    plot_missing_heatmap,
-    plot_missing_matrix,
+from polars_data_profiling.visualisation.chart_data import (
+    ChartData,
+    missing_bar_data,
+    missing_heatmap_data,
+    missing_matrix_data,
 )
+from polars_data_profiling.visualisation.charts.builders import MAX_MATRIX_BANDS
 
 
 def missing_bar(
     config: Settings, df: pl.LazyFrame, n_rows: int, variables: dict
-) -> str:
+) -> ChartData:
     """Non-missing values per column (from the column descriptions)."""
     columns = list(variables)
     notnull = [n_rows - variables[c].get("n_missing", 0) for c in columns]
-    return plot_missing_bar(
-        config, notnull_counts=notnull, nrows=n_rows, columns=columns
-    )
+    return missing_bar_data(notnull, n_rows, columns)
 
 
 def missing_matrix(
     config: Settings, df: pl.LazyFrame, n_rows: int, variables: dict
-) -> str:
+) -> ChartData:
     """Share of non-missing values per column in horizontal bands of rows.
 
     The rows are split into at most ``MAX_MATRIX_BANDS`` bands and the values
@@ -60,12 +59,12 @@ def missing_matrix(
         stop = start + len(group)
         fractions[bands, start:stop] = shares.select(group).to_numpy()
         start = stop
-    return plot_missing_matrix(config, notnull=fractions, columns=columns, nrows=n_rows)
+    return missing_matrix_data(fractions, columns, n_rows)
 
 
 def missing_heatmap(
     config: Settings, df: pl.LazyFrame, n_rows: int, variables: dict
-) -> str:
+) -> ChartData:
     """Nullity correlation between the partially missing columns."""
     columns = [
         name
@@ -90,7 +89,7 @@ def missing_heatmap(
     corr = pl.DataFrame(matrix, schema=columns, orient="row")
     mask = np.zeros_like(matrix)
     mask[np.triu_indices_from(mask)] = True
-    return plot_missing_heatmap(config, corr_mat=corr, mask=mask, columns=columns)
+    return missing_heatmap_data(corr, mask, columns)
 
 
 def get_missing_active(config: Settings, table_stats: dict) -> dict[str, Any]:
@@ -140,10 +139,11 @@ def get_missing_diagram(
     variables: dict,
     settings: dict[str, Any],
 ) -> dict[str, Any] | None:
-    """Draw one missing-value diagram.
+    """Compute the data of one missing-value diagram.
 
     Returns:
-        The diagram's name, caption and rendered chart, or None if it failed.
+        The diagram's name, caption and chart data (drawn when the report is
+        built), or None if it failed.
     """
     function: Callable | None = settings.get("function")
     if function is None:
@@ -164,5 +164,5 @@ https://github.com/andrewadlof/polars-data-profiling/issues
     return {
         "name": settings["name"],
         "caption": settings["caption"],
-        "matrix": result,
+        "data": result,
     }

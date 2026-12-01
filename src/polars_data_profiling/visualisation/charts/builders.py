@@ -37,6 +37,8 @@ from polars_data_profiling.visualisation.charts.specs import (
 
 MAX_LINE_POINTS = 1200
 MAX_MATRIX_BANDS = 200
+# Width and height of a scatter plot
+SCATTER_SIZE = (560, 380)
 OTHER: Any = object()  # sentinel: folded tail of categories
 OTHER_LABEL = "Other"
 
@@ -461,8 +463,32 @@ def scatter(
         hexbin=hexbin,
         gridsize=gridsize,
         n_points=int(xs.size),
-        width=560,
-        height=380,
+        width=SCATTER_SIZE[0],
+        height=SCATTER_SIZE[1],
+    )
+
+
+def scatter_from_data(config: Settings, data: dict) -> ScatterSpec:
+    """A scatter plot from stored chart data (``scatter`` or ``hexbin``)."""
+    x_label, y_label = data["x_label"], data["y_label"]
+    if data["kind"] == "scatter":
+        spec = scatter(config, data["x"], data["y"], x_label, y_label, 0)
+        spec.n_points = int(data["n_points"])
+        return spec
+    return ScatterSpec(
+        title=f"{y_label} vs {x_label}" if x_label or y_label else "Scatter",
+        color=primary(config),
+        x_label=str(x_label),
+        y_label=str(y_label),
+        hexbin=True,
+        gridsize=int(data["gridsize"]),
+        n_points=int(data["n_points"]),
+        cells=[list(cell) for cell in data["cells"]],
+        x_range=tuple(data["x_range"]),
+        y_range=tuple(data["y_range"]),
+        aspect=float(data["aspect"]),
+        width=SCATTER_SIZE[0],
+        height=SCATTER_SIZE[1],
     )
 
 

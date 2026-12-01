@@ -164,6 +164,12 @@ class ScatterSpec(ChartSpec):
     hexbin: bool = False
     gridsize: int = 30
     n_points: int = 0
+    # Hexagons counted beforehand (``[column, row, count]``), with the axis
+    # ranges and the plot aspect ratio they were counted at; None: count x, y
+    cells: list[list[int]] | None = None
+    x_range: tuple[float, float] | None = None
+    y_range: tuple[float, float] | None = None
+    aspect: float | None = None
 
     def __post_init__(self) -> None:
         self.kind = "scatter"

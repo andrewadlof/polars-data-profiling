@@ -8,7 +8,7 @@ import polars as pl
 
 from polars_data_profiling.config import Settings
 from polars_data_profiling.utils.collect import collect_all
-from polars_data_profiling.visualisation.plot import scatter_pairwise
+from polars_data_profiling.visualisation.chart_data import ChartData, scatter_data
 
 # Points drawn per scatter plot. Larger samples are drawn as hexbins, whose
 # density a uniform sample preserves.
@@ -53,7 +53,9 @@ def get_scatter_data(
 
 def get_scatter_plot(
     config: Settings, data: pl.DataFrame | None, x: Any, y: Any
-) -> str:
+) -> ChartData | str:
+    """The data of the scatter plot of ``y`` against ``x`` (drawn when the
+    report is built), or "" without data."""
     if data is None:
         return ""
-    return scatter_pairwise(config, data.get_column(x), data.get_column(y), x, y)
+    return scatter_data(config, data.get_column(x), data.get_column(y), x, y)

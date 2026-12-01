@@ -5,24 +5,27 @@ from __future__ import annotations
 import copy
 import json
 import warnings
-from dataclasses import asdict, is_dataclass
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import polars as pl
 from tqdm.auto import tqdm
 
-from polars_data_profiling.config import Config, Settings
+from polars_data_profiling.config import Config, Settings, presentation_settings
 from polars_data_profiling.model import BaseDescription
 from polars_data_profiling.model.alerts import AlertType
 from polars_data_profiling.model.describe import describe as describe_df
+from polars_data_profiling.model.description_json import (
+    check_schema_version,
+    description_from_dict,
+    description_to_dict,
+    dumps,
+    settings_from_dict,
+)
 from polars_data_profiling.model.sample import Sample
 from polars_data_profiling.model.summarizer import (
     BaseSummarizer,
     ProfilingSummarizer,
-    format_summary,
-    redact_summary,
 )
 from polars_data_profiling.model.typeset import ProfilingTypeSet
 from polars_data_profiling.model.typeset_base import BaseTypeSet
@@ -171,6 +174,46 @@ class ProfileReport(SerializeReport):
                 "DataFrame is empty. Please provide a DataFrame with columns."
             )
 
+    @classmethod
+    def from_json(cls, path: str | Path, **settings: Any) -> ProfileReport:
+        """Rebuild a report from the JSON it wrote, without the data.
+
+        The report is rendered with the installed templates and charts, so a
+        template or chart fix, or a presentation setting, applies without
+        profiling the data again. A JSON written in sensitive mode is already
+        redacted, and so is the report rendered from it.
+
+        Args:
+            path: a JSON written by ``to_file("report.json")`` (schema version
+                1.x, written by polars-data-profiling 0.4.0 or later).
+            **settings: presentation settings only: ``title``, ``html``,
+                ``plot`` (except the ones that change what is computed:
+                ``plot.histogram.bins``, ``plot.histogram.max_bins``,
+                ``plot.histogram.density``, ``plot.cat_freq.max_unique`` and
+                ``plot.scatter_threshold``), ``report``, ``notebook`` and
+                ``progress_bar``. Nested settings are dicts, for example
+                ``html={"full_width": True}``.
+
+        Returns:
+            A report holding the description read from the JSON.
+
+        Raises:
+            ValueError: a setting that needs the data, or a JSON this version
+                cannot read.
+        """
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        check_schema_version(data)
+        config = settings_from_dict(data)
+        config = config.update(presentation_settings(settings))
+        description = description_from_dict(data, config)
+        if "title" in settings:
+            description.analysis.title = config.title
+
+        report = cls(None)
+        report.config = config
+        report._description_set = description
+        return report
+
     def invalidate_cache(self, subset: str | None = None) -> None:
         """Invalidate report cache. Useful after changing setting.
 
@@ -193,7 +236,8 @@ class ProfileReport(SerializeReport):
         if subset is None or subset == "report":
             self._report = None
 
-        if subset is None:
+        # Without a DataFrame the description cannot be computed again
+        if subset is None and self.df is not None:
             self._description_set = None
 
     @property
@@ -390,39 +434,12 @@ class ProfileReport(SerializeReport):
         return widgets
 
     def _render_json(self) -> str:
-        def encode_it(o: Any) -> Any:
-            if is_dataclass(o):
-                o = asdict(o)
-            if isinstance(o, dict):
-                return {encode_it(k): encode_it(v) for k, v in o.items()}
-            if isinstance(o, bool | int | float | str) or o is None:
-                return o
-            if isinstance(o, list | tuple):
-                return [encode_it(v) for v in o]
-            if isinstance(o, set):
-                return sorted(encode_it(v) for v in o)
-            if isinstance(o, pl.Series):
-                return encode_it(o.to_list())
-            if isinstance(o, pl.DataFrame):
-                return encode_it(o.to_dicts())
-            if isinstance(o, np.ndarray):
-                return encode_it(o.tolist())
-            if isinstance(o, Sample):
-                return encode_it(o.model_dump())
-            if isinstance(o, np.generic):
-                return o.item()
-            return str(o)
-
         description = self.description_set
 
         with tqdm(
             total=1, desc="Render JSON", disable=not self.config.progress_bar
         ) as pbar:
-            description_dict = format_summary(description)
-            description_dict = encode_it(description_dict)
-            description_dict = redact_summary(description_dict, self.config)
-
-            data = json.dumps(description_dict, indent=4)
+            data = dumps(description_to_dict(description, self.config))
             pbar.update()
         return data
 

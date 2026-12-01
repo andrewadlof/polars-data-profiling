@@ -103,7 +103,15 @@ def test_missing_diagrams(config):
         pl.DataFrame({"a": a, "b": b, "c": rng.normal(size=300)})
     ).get_description()
     assert set(d.missing) == {"bar", "matrix", "heatmap"}
-    assert "<svg" in d.missing["heatmap"]["matrix"]
+    # The description holds chart data; the report draws it
+    heatmap = d.missing["heatmap"]["data"]
+    assert heatmap["kind"] == "missing_heatmap"
+    assert heatmap["columns"] == ["a", "b"]
+    assert heatmap["matrix"][0][0] == 1.0 and heatmap["mask"][0][0] is True
+    assert (
+        "dp-chart-heatmap"
+        in report(pl.DataFrame({"a": a, "b": b, "c": rng.normal(size=300)})).to_html()
+    )
 
 
 def test_compare_reports(mixed_df):

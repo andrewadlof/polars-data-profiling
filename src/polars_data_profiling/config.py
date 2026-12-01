@@ -597,3 +597,63 @@ class Config:
             return shorthand_args, kwargs
         else:
             return shorthand_args, {}
+
+
+# Settings that only change how a report looks, which a report rebuilt from its
+# JSON (``ProfileReport.from_json``) accepts...
+PRESENTATION_SETTINGS = {"title", "html", "plot", "report", "notebook", "progress_bar"}
+# ...except these, which change what is computed
+DATA_SETTINGS = {
+    "plot.histogram.bins",
+    "plot.histogram.max_bins",
+    "plot.histogram.density",
+    "plot.cat_freq.max_unique",
+    "plot.scatter_threshold",
+}
+
+
+def _setting_paths(prefix: str, value: Any) -> list[str]:
+    if isinstance(value, dict):
+        return [
+            path
+            for key, item in value.items()
+            for path in _setting_paths(f"{prefix}.{key}", item)
+        ]
+    return [prefix]
+
+
+def presentation_settings(settings: dict[str, Any]) -> dict[str, Any]:
+    """Check that ``settings`` only change how a report looks.
+
+    Args:
+        settings: top-level settings; nested ones as dicts or settings models.
+
+    Returns:
+        The settings as nested dicts, to merge with ``Settings.update``.
+
+    Raises:
+        ValueError: a setting changes what is computed, so needs the data.
+    """
+    out: dict[str, Any] = {}
+    rejected: list[str] = []
+    for key, value in settings.items():
+        if isinstance(value, _PydanticModel):
+            value = value.model_dump(exclude_unset=True)
+        if key not in PRESENTATION_SETTINGS:
+            rejected.append(key)
+            continue
+        rejected += [
+            path
+            for path in _setting_paths(key, value)
+            if any(path == d or path.startswith(d + ".") for d in DATA_SETTINGS)
+            or any(d.startswith(path + ".") for d in DATA_SETTINGS)
+        ]
+        out[key] = value
+    if rejected:
+        raise ValueError(
+            "A report rebuilt from its JSON has no data, so it only takes settings "
+            "that change how it looks (title, html, plot, report, notebook, "
+            f"progress_bar). These need the data: {', '.join(sorted(rejected))}. "
+            "Profile the data again to change them."
+        )
+    return out

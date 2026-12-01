@@ -54,6 +54,10 @@ and the minimal preset in
 | `html.minify_html`                         | `True`   | Minify the HTML                                                      |
 | `html.full_width`                          | `True`   | The page fills the window. `False` keeps the fixed 1400px column of 0.3.0 and earlier |
 
+A report re-rendered from its JSON (`ProfileReport.from_json`) takes only the presentation settings: `title`, `html.*`,
+`plot.*` (except `plot.histogram.bins`, `max_bins` and `density`, `plot.cat_freq.max_unique` and
+`plot.scatter_threshold`), `report.*`, `notebook.*` and `progress_bar`. See [Usage](usage.md#re-rendering-a-report-from-its-json).
+
 ## Query execution
 
 | Setting                       | Default | Meaning                                                                         |

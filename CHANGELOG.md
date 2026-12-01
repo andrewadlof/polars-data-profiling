@@ -7,15 +7,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `ProfileReport.from_json(path, **settings)` rebuilds a report from the JSON it wrote and renders it with the installed
+  templates and charts, without the data: template and chart fixes and presentation settings (`title`, `html`, `plot`,
+  `report`, `notebook`, `progress_bar`) apply in seconds instead of a new profile. Settings that need the data raise a
+  `ValueError`. A JSON written in sensitive mode is redacted, and so is the HTML rendered from it (#24).
+- `polars_data_profiling render report.json -o report.html` renders a JSON report from the command line (#24).
+
 ### Changed
+
+- The JSON report has a `schema_version` (`"1.0"`), writes alerts as `{"type", "column", "values"}` objects instead of
+  strings, and records in `value_types` the Python types of values JSON writes as strings or plain containers (dates,
+  decimals, value-count keys, histograms, frames). Lists of values are written on one line (#24).
+
+- The missing-values diagrams and the interaction scatter plots are stored as chart data (band fractions, nullity
+  correlation matrix and mask, points or hexbin counts and axis ranges) instead of SVG, in the description and the JSON,
+  and drawn when the report is built. `missing.<name>.matrix` is now `missing.<name>.data` (#24).
+
+- Variable and alert anchors are the same in every process (they used Python's per-process string hash), so a
+  re-rendered report links to the same anchors (#24).
 
 - The HTML report fills the window: `html.full_width` is now `True` by default. Set it to `False` for the fixed 1400px
   column of earlier versions. Histograms, line charts and scatter plots grow with their card up to about 1.4 times their
   drawn size (#25).
+
 - Missing values on wide tables (25 or more columns): the matrix gets a row of its own, with the count list and the
   heatmap side by side below it. The matrix gives each column at least 14px and the heatmap each cell at least 11px, so
   their rotated labels (10px and at least 8px) no longer overlap; both drawings grow with the number of columns, fill
   their card up to a cap and scroll on a narrow window rather than shrink. Small tables keep the previous layout (#25).
+
 - Sensitive mode: the small frequency chart labels value bars "Top 1" to "Top N" and keeps the "Other values (N)" and
   missing-values labels, which hold no data. Its bars, in every mode, show their share of rows in a tooltip (#25).
 

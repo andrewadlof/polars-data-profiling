@@ -160,3 +160,9 @@ Everything else is aggregated by Polars before it reaches Python.
 
 Charts are drawn as inline SVG from small specs (histogram counts, value counts, matrices). There is no matplotlib backend
 and no images are embedded.
+
+The description holds the data of every chart, never SVG. Most charts are drawn from the statistics; the missing-values
+diagrams and the interaction scatter plots, which need the frame, keep what they draw (band fractions, the nullity
+correlation matrix, points or hexbin counts) in `missing` and `scatter`. Hexbin counts are taken at describe time, in
+the plot's unit coordinates, so their size does not depend on the number of rows. All charts are drawn when the report
+is built, which is what lets `ProfileReport.from_json` re-render a report with the installed renderer and no data.
