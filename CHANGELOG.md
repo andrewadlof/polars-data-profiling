@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-30
+
+Re-render a report from its JSON without the data, and a report layout that fits wide tables and wide screens.
+`ProfileReport.from_json` and `polars_data_profiling render` rebuild the HTML from a JSON export with the installed
+templates, so a template fix, a new title or a different width needs no new profile, and a JSON written
+in sensitive mode stays redacted. The HTML report now fills the window by default (`html.full_width=False` restores the
+fixed column), wide tables get legible missing-values charts, and sensitive mode keeps the labels that hold no data.
+
 ### Added
 
 - `ProfileReport.from_json(path, **settings)` rebuilds a report from the JSON it wrote and renders it with the installed
@@ -164,4 +172,5 @@ First release of the fork of [fg-data-profiling](https://github.com/Data-Centric
 [0.1.0]: https://github.com/andrewadlof/polars-data-profiling/releases/tag/v0.1.0
 [0.2.0]: https://github.com/andrewadlof/polars-data-profiling/compare/v0.1.0...v0.2.0
 [0.3.0]: https://github.com/andrewadlof/polars-data-profiling/compare/v0.2.0...v0.3.0
-[unreleased]: https://github.com/andrewadlof/polars-data-profiling/compare/v0.3.0...HEAD
+[0.4.0]: https://github.com/andrewadlof/polars-data-profiling/compare/v0.3.0...v0.4.0
+[unreleased]: https://github.com/andrewadlof/polars-data-profiling/compare/v0.4.0...HEAD
