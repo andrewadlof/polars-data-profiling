@@ -7,6 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The HTML report fills the window: `html.full_width` is now `True` by default. Set it to `False` for the fixed 1400px
+  column of earlier versions. Histograms, line charts and scatter plots grow with their card up to about 1.4 times their
+  drawn size (#25).
+- Missing values on wide tables (25 or more columns): the matrix gets a row of its own, with the count list and the
+  heatmap side by side below it. The matrix gives each column at least 14px and the heatmap each cell at least 11px, so
+  their rotated labels (10px and at least 8px) no longer overlap; both drawings grow with the number of columns, fill
+  their card up to a cap and scroll on a narrow window rather than shrink. Small tables keep the previous layout (#25).
+- Sensitive mode: the small frequency chart labels value bars "Top 1" to "Top N" and keeps the "Other values (N)" and
+  missing-values labels, which hold no data. Its bars, in every mode, show their share of rows in a tooltip (#25).
+
 ## [0.3.0] - 2026-11-30
 
 Choose how much memory a profile may use, and optionally skip the exact value counts of near-unique columns. On the
